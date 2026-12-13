@@ -42,7 +42,8 @@
   tr.flash td{animation:flash 2s ease-out}
   @media (prefers-reduced-motion:reduce){tr.flash td{animation:none;background:var(--upbg)}}
   .theme{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
-  .tickers{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:16px 24px 0}
+  .tickers{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;padding:16px 24px 0}
+  @media (min-width:1201px) and (max-width:1599px){.tk svg{display:none}}
   .tk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
   .tk .n{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
   .tk .v{font-size:18px;font-weight:700;margin-top:2px}
@@ -96,7 +97,7 @@
   .err{color:var(--down);font-size:11px}
   .foot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;color:var(--muted);font-size:11px;padding-top:2px}
   .skel{color:transparent;background:var(--panel2);border-radius:4px}
-  @media (max-width:1200px){.tickers{grid-template-columns:repeat(3,minmax(0,1fr))} main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .span2{grid-column:1/-1}}
+  @media (max-width:1200px){.tickers{grid-template-columns:repeat(4,minmax(0,1fr))} main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .span2{grid-column:1/-1}}
   @media (max-width:720px){.tickers{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 12px 0} main{grid-template-columns:minmax(0,1fr);padding:12px} header{padding:12px} .right{margin-left:0;width:100%} .search{flex:1;width:auto} .tk svg{display:none} .hideS{display:none}}
 </style>
 </head>
@@ -165,7 +166,7 @@
     <h3>My Watchlist <small>use the search box to add</small></h3>
     <table class="num" id="watch"></table>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial)</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -191,7 +192,7 @@ let watchData = [];
 if (store.get('nse.theme', null) === 'light') document.documentElement.classList.add('light');
 $('theme').onclick = () => { const l = document.documentElement.classList.toggle('light'); store.set('nse.theme', l ? 'light' : 'dark'); };
 
-const TICK = [['NIFTY 50','NIFTY 50'],['NIFTY BANK','NIFTY BANK'],['NIFTY NEXT 50','NIFTY NEXT 50'],['NIFTY IT','NIFTY IT'],['NIFTY MIDCAP 100','MIDCAP 100'],['INDIA VIX','INDIA VIX']];
+const TICK = [['NIFTY 50','NIFTY 50'],['SENSEX','SENSEX'],['NIFTY BANK','NIFTY BANK'],['NIFTY NEXT 50','NIFTY NEXT 50'],['NIFTY IT','NIFTY IT'],['NIFTY MIDCAP 100','MIDCAP 100'],['INDIA VIX','INDIA VIX']];
 const SECT = [['NIFTY BANK','BANK'],['NIFTY AUTO','AUTO'],['NIFTY FIN SERVICE','FIN SERV'],['NIFTY METAL','METAL'],['NIFTY OIL AND GAS','OIL & GAS'],['NIFTY REALTY','REALTY'],['NIFTY PSU BANK','PSU BANK'],['NIFTY PVT BANK','PVT BANK'],['NIFTY IT','IT'],['NIFTY FMCG','FMCG'],['NIFTY PHARMA','PHARMA'],['NIFTY MEDIA','MEDIA'],['NIFTY HEALTHCARE','HEALTHCARE'],['NIFTY CONSR DURBL','CONS. DURABLES'],['NIFTY CHEMICALS','CHEMICALS'],['NIFTY CEMENT','CEMENT']];
 const idx = name => S?.indices.find(i => i.indexName === name);
 
@@ -490,7 +491,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
 // ---------- live stream ----------
 function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {

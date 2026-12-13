@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NAMES } from '../names.js';
-import { fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
+import { fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,7 +27,9 @@ const attempt = async (name, fn, fallback) => {
 
 const prev = await previous();
 const ps = prev?.state || {};
-const [idx, wrap, movers, eq, history] = await Promise.all([
+const prevSensex = (ps.indices || []).find(i => i.indexName === 'SENSEX');
+const [sensex, idx, wrap, movers, eq, history] = await Promise.all([
+  attempt('sensex', fetchSensex, prevSensex ? { index: prevSensex, history: prev?.history?.SENSEX || [] } : null),
   attempt('indices', fetchIndices, null),
   attempt('wrap', fetchWrap, ps.wrap || null),
   attempt('movers', fetchMovers, ps.movers || { nifty: null, all: null }),
@@ -48,11 +50,12 @@ const equities = eq
 const data = {
   generatedAt: Date.now(),
   state: {
-    indices: idx?.indices || ps.indices || [], indicesTs, wrap, movers,
+    indices: [...(idx?.indices || (ps.indices || []).filter(i => i.indexName !== 'SENSEX')), ...(sensex ? [sensex.index] : [])],
+    indicesTs, wrap, movers,
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
     intraday, errors,
   },
-  history,
+  history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
   equities,
   names: { ...(prev?.names || {}), ...(wrap ? wrapNames(wrap) : {}), ...NAMES },
 };

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NAMES } from './names.js';
-import { LIVE, call, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
+import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -56,13 +56,22 @@ async function saveIntraday() {
 async function pollIndices() {
   await job('indices', async () => {
     const r = await fetchIndices();
-    state.indices = r.indices;
+    const sx = state.indices.find(i => i.indexName === 'SENSEX'); // kept from the SENSEX poller
+    state.indices = sx ? [...r.indices, sx] : r.indices;
     state.indicesTs = r.ts;
     const d = nseDate(r.ts);
     if (d && state.intraday.date !== d) await loadIntraday(d);
     if (status().open && addIntradayPoint(state.intraday.points, r.nifty, r.ts)) await saveIntraday();
   });
   push();
+}
+async function pollSensex() {
+  await job('sensex', async () => {
+    const s = await fetchSensex();
+    state.indices = [...state.indices.filter(i => i.indexName !== 'SENSEX'), s.index];
+    state.history.SENSEX = s.history;
+  });
+  push(); push('history');
 }
 async function pollWrap() {
   await job('wrap', async () => { state.wrap = await fetchWrap(); Object.assign(names, wrapNames(state.wrap), NAMES); });
@@ -83,7 +92,7 @@ async function pollEquities() {
   push();
 }
 async function pollHistory() {
-  await job('history', async () => { state.history = await fetchHistory(state.history); });
+  await job('history', async () => { state.history = { ...await fetchHistory(state.history), SENSEX: state.history.SENSEX || [] }; });
   push('history');
 }
 const every = (fn, ms) => { fn(); setInterval(fn, ms); };
@@ -154,6 +163,7 @@ http.createServer(async (req, res) => {
 }).listen(PORT, () => {
   console.log(`NSE Pulse running at http://localhost:${PORT}`);
   every(pollIndices, 60e3);
+  every(pollSensex, 60e3);
   every(pollWrap, 60e3);
   every(pollMovers, 120e3);
   every(pollEquities, 180e3);
