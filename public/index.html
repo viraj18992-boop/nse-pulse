@@ -63,6 +63,11 @@
   .ohlc b{color:var(--text);font-weight:600}
   .chartWrap{position:relative}
   #chart{display:block;width:100%;height:260px}
+  #rsi{display:block;width:100%;height:90px}
+  .rsiHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:12px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
+  .rsiHead b{font-size:14px}
+  .rsiHint{margin-left:auto;font-size:11px}
+  .tk .r{font-size:11px;color:var(--muted);margin-top:2px}
   .note{color:var(--muted);font-size:12px;margin-bottom:4px}.note:empty{display:none}
   .tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;display:none}
   table{width:100%;border-collapse:collapse}
@@ -113,6 +118,7 @@
 <main>
   <div class="card span2">
     <h3>NIFTY 50 <span id="rangeLbl" class="muted" style="font-weight:400;margin-right:auto">· Intraday</span>
+      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button></div>
       <div class="tabs" id="modes" style="margin-right:8px"><button data-m="line" class="on" title="Line chart">Line</button><button data-m="candle" title="Candlestick chart">Candles</button></div>
       <div class="tabs" id="ranges"><button data-r="1D" class="on">1D</button><button data-r="5D">5D</button><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y">1Y</button></div></h3>
     <div class="chartHead">
@@ -120,6 +126,7 @@
       <div class="ohlc num" id="ohlc"></div>
     </div>
     <div class="note" id="chartNote"></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
+    <div id="rsiBox" hidden><div class="rsiHead"><span>RSI (14)</span><b id="rsiVal" class="num">—</b><span id="rsiZone" class="muted"></span><span class="muted rsiHint">above 70 overbought · below 30 oversold</span></div><svg id="rsi"></svg></div>
   </div>
 
   <div class="card">
@@ -210,19 +217,42 @@ function renderHeader() {
   $('clock').innerHTML = `${now} IST · NSE data as of ${esc(S.indicesTs || '—')}` + tail;
 }
 
+function tileRsi(name) {
+  if (name === 'INDIA VIX') return '';
+  const r = rsi(closes(name, 120)).pop();
+  return r == null ? '' : `<div class="r num">RSI ${fmt(r, 0)} · ${rsiZone(r)}</div>`;
+}
 function renderTickers() {
   $('tickers').innerHTML = TICK.map(([name, label]) => {
     const i = idx(name);
     if (!i) return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v skel">00,000.00</div><div class="c skel">loading</div></div></div>`;
     const u = i.change >= 0;
     return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v num">${fmt(i.last)}</div>
-      <div class="c num ${cls(i.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(i.change))} (${sgn(i.percChange)}%)</div></div>${spark(closes(name, 22), u)}</div>`;
+      <div class="c num ${cls(i.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(i.change))} (${sgn(i.percChange)}%)</div>${tileRsi(name)}</div>${spark(closes(name, 22), u)}</div>`;
   }).join('');
 }
 
 // ---------- main chart ----------
 let mode = store.get('nse.chartMode', 'line');
 const toMin = ts => { const m = /(\d{2}):(\d{2})/.exec(ts.split(' ')[1] || ''); return m ? (+m[1]) * 60 + (+m[2]) - 555 : 0; };
+// Wilder's RSI: same length as `vals`, null until `n` changes are available
+function rsi(vals, n = 14) {
+  const out = vals.map(() => null);
+  if (vals.length <= n) return out;
+  let g = 0, l = 0;
+  for (let i = 1; i <= n; i++) { const d = vals[i] - vals[i - 1]; if (d > 0) g += d; else l -= d; }
+  g /= n; l /= n;
+  out[n] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  for (let i = n + 1; i < vals.length; i++) {
+    const d = vals[i] - vals[i - 1];
+    g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n;
+    out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+}
+const withRsi = pts => { const r = rsi(pts.map(p => p.v)); return pts.map((p, i) => ({...p, r: r[i]})); };
+const rsiZone = r => r == null ? '' : r >= 70 ? 'Overbought' : r <= 30 ? 'Oversold' : 'Neutral';
+let showRsi = store.get('nse.rsi', true);
 const hhmm = x => { const t = x + 555; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 function chartSeries() {
   const n = idx('NIFTY 50');
@@ -243,15 +273,15 @@ function chartSeries() {
         const o = i ? arr[i - 1].v : c.first;
         return {x: c.x, o, h: Math.max(c.h, o), lo: Math.min(c.lo, o), v: c.v, lbl: hhmm(c.x)};
       });
-      return {kind: 'intraday', candle: true, slot, pts, base: n?.previousClose};
+      return {kind: 'intraday', candle: true, slot, pts: withRsi(pts), base: n?.previousClose};
     }
-    return {kind: 'intraday', pts: raw.map(p => ({...p, lbl: hhmm(p.x)})), base: n?.previousClose};
+    return {kind: 'intraday', pts: withRsi(raw.map(p => ({...p, lbl: hhmm(p.x)}))), base: n?.previousClose};
   }
   const take = {'5D': 5, '1M': 22, '6M': 126, '1Y': 250}[range];
   let rows = (H['NIFTY 50'] || []).map(d => ({d: d[0], v: d[1], o: d[2], h: d[3], lo: d[4]}));
   const dd = S.intraday?.date, last = rows[rows.length - 1];
   if (n && dd && (!last || last.d < dd)) rows.push({d: dd, v: n.last, o: n.open, h: n.high, lo: n.low}); // today, live
-  rows = rows.slice(-take);
+  rows = withRsi(rows).slice(-take); // RSI from the full year, so short ranges still have values
   return {kind: 'daily', candle: mode === 'candle', pts: rows.map((r, i) => ({...r, x: i, lbl: r.d})), base: rows[0]?.v};
 }
 function drawChart() {
@@ -275,7 +305,7 @@ function drawChart() {
   }
   const daily = !(range === '1D' && !s?.fallback);
   $('rangeLbl').textContent = daily ? (s?.candle ? '· Daily candles' : '· Daily close') : (s?.candle ? '· 5-min candles' : '· Intraday');
-  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; if (!note.textContent) note.textContent = 'Loading history…'; return; }
+  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
   const P = s.pts, C = !!s.candle;
   const vals = P.flatMap(p => C ? [p.h ?? p.v, p.lo ?? p.v] : [p.v]).concat(s.base != null && s.kind === 'intraday' ? [s.base] : []);
   let mn = Math.min(...vals), mx = Math.max(...vals); const padv = (mx - mn) * .08 || 10; mn -= padv; mx += padv;
@@ -312,16 +342,36 @@ function drawChart() {
   g += `<line id="xh" y1="10" y2="${H0 - 24}" stroke="var(--muted)" opacity="0"/>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H0}`);
   svg.innerHTML = g;
+  // RSI pane, sharing the chart's x positions
+  const rbox = $('rsiBox'), rsvg = $('rsi');
+  rbox.hidden = !showRsi;
+  if (showRsi) {
+    const RH = 90, RY = v => 6 + (100 - v) / 100 * (RH - 12);
+    const lastR = [...P].reverse().find(p => p.r != null)?.r;
+    $('rsiVal').textContent = lastR == null ? '—' : fmt(lastR, 1);
+    $('rsiVal').className = 'num ' + (lastR >= 70 ? 'down' : lastR <= 30 ? 'up' : '');
+    $('rsiZone').textContent = lastR == null ? 'needs at least 15 data points' : rsiZone(lastR);
+    let rg = `<rect x="0" y="${RY(70)}" width="${plotW}" height="${RY(30) - RY(70)}" fill="var(--accent)" opacity=".07"/>`;
+    for (const lv of [30, 50, 70]) rg += `<line x1="0" x2="${plotW}" y1="${RY(lv)}" y2="${RY(lv)}" stroke="var(--line)" ${lv === 50 ? 'stroke-dasharray="3 3"' : ''}/><text x="${plotW + 6}" y="${RY(lv) + 4}" font-size="10" fill="var(--muted)">${lv}</text>`;
+    const rp = P.filter(p => p.r != null).map(p => `${X(p.x).toFixed(1)},${RY(p.r).toFixed(1)}`).join(' ');
+    if (rp) rg += `<polyline points="${rp}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>`;
+    rg += `<line id="rxh" y1="0" y2="${RH}" stroke="var(--muted)" opacity="0"/>`;
+    rsvg.setAttribute('viewBox', `0 0 ${W} ${RH}`);
+    rsvg.innerHTML = rg;
+  }
   svg.onmousemove = e => {
     const r = svg.getBoundingClientRect(), mx0 = (e.clientX - r.left) / r.width * W;
     let best = P[0]; for (const p of P) if (Math.abs(X(p.x) - mx0) < Math.abs(X(best.x) - mx0)) best = p;
-    const xh = $('xh'); xh.setAttribute('x1', X(best.x)); xh.setAttribute('x2', X(best.x)); xh.setAttribute('opacity', .6);
+    for (const id of ['xh', 'rxh']) { const l = $(id); if (l) { l.setAttribute('x1', X(best.x)); l.setAttribute('x2', X(best.x)); l.setAttribute('opacity', .6); } }
     const tip = $('tip'); tip.style.display = 'block';
-    tip.textContent = C ? `${best.lbl} · O ${fmt(best.o ?? best.v)} H ${fmt(best.h ?? best.v)} L ${fmt(best.lo ?? best.v)} C ${fmt(best.v)}` : `${best.lbl} · ${fmt(best.v)}`;
+    tip.textContent = (C ? `${best.lbl} · O ${fmt(best.o ?? best.v)} H ${fmt(best.h ?? best.v)} L ${fmt(best.lo ?? best.v)} C ${fmt(best.v)}` : `${best.lbl} · ${fmt(best.v)}`)
+      + (showRsi && best.r != null ? ` · RSI ${fmt(best.r, 1)}` : '');
     tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, X(best.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = '-6px';
   };
-  svg.onmouseleave = () => { $('tip').style.display = 'none'; const xh = $('xh'); if (xh) xh.setAttribute('opacity', 0); };
+  svg.onmouseleave = () => { $('tip').style.display = 'none'; for (const id of ['xh', 'rxh']) $(id)?.setAttribute('opacity', 0); };
 }
+$('rsiBtn').classList.toggle('on', showRsi);
+$('rsiBtn').onclick = () => { showRsi = !showRsi; store.set('nse.rsi', showRsi); $('rsiBtn').classList.toggle('on', showRsi); drawChart(); };
 $('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; store.set('nse.chartMode', mode); for (const x of $('modes').children) x.classList.toggle('on', x === b); drawChart(); };
 for (const x of $('modes').children) x.classList.toggle('on', x.dataset.m === mode);
 const ro = new ResizeObserver(() => S && drawChart()); ro.observe($('chart'));
