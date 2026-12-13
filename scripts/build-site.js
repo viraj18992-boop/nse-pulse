@@ -8,15 +8,17 @@ import { NAMES } from '../names.js';
 import { fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
+import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'site');
 
-async function previous() {
+/** A JSON file from the currently published site (PAGES_URL), or from ./site when testing locally. */
+async function previous(file) {
   const base = process.env.PAGES_URL;
-  if (!base) return null;
+  if (!base) return fs.readFile(path.join(OUT, file), 'utf8').then(JSON.parse).catch(() => null);
   try {
-    const r = await fetch(new URL('data.json', base.endsWith('/') ? base : base + '/'), { signal: AbortSignal.timeout(15000) });
+    const r = await fetch(new URL(file, base.endsWith('/') ? base : base + '/'), { signal: AbortSignal.timeout(15000) });
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -26,7 +28,8 @@ const attempt = async (name, fn, fallback) => {
   try { return await fn(); } catch (e) { errors[name] = String(e.message || e); console.error(`[${name}]`, errors[name]); return fallback; }
 };
 
-const prev = await previous();
+const prev = await previous('data.json');
+const prevRsiBase = await previous('rsi-base.json');
 const ps = prev?.state || {};
 const prevSensex = (ps.indices || []).find(i => i.indexName === 'SENSEX');
 const [sensex, idx, wrap, movers, eq, history] = await Promise.all([
@@ -50,8 +53,22 @@ const date = nseDate(indicesTs);
 const intraday = ps.intraday?.date === date ? ps.intraday : { date, points: [] };
 if (idx && marketStatus(indicesTs).open) addIntradayPoint(intraday.points, idx.nifty, idx.ts);
 
+// NIFTY 500 RSI: history calls only outside market hours, capped per run; otherwise roll the saved base forward
+let rsiBase = prevRsiBase;
+if (!marketStatus(indicesTs).open) {
+  const list = await attempt('nifty500', fetchNifty500, null);
+  if (list) {
+    const res = await attempt('rsi500', () => refreshBase(prevRsiBase, list, { maxCalls: 500 }), null);
+    if (res) { rsiBase = res.base; console.log(`RSI base: ${res.calls} history calls, ${res.missing} stocks still missing${res.blocked ? ', stopped on 403' : ''}`); }
+  }
+}
+const eqMap = new Map((eq || []).map(s => [s.symbol, s]));
+if (rsiBase && eqMap.size) rollBase(rsiBase, s => eqMap.get(s)?.preClosePrice ?? null, prevTradingDay((history || {})['NIFTY 50'], date));
+const rsi500 = rsiBase ? rankRsi(rsiBase, s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date)
+  : ps.rsi500 || null;
+
 const equities = eq
-  ? eq.map(s => [s.symbol, s.lastTradedPrice, s.perChange, s.volume, +Number(s.value).toFixed(2), s.lowPrice, s.highPrice])
+  ?eq.map(s => [s.symbol, s.lastTradedPrice, s.perChange, s.volume, +Number(s.value).toFixed(2), s.lowPrice, s.highPrice])
   : prev?.equities || [];
 
 const data = {
@@ -60,19 +77,20 @@ const data = {
     indices: [...(idx?.indices || (ps.indices || []).filter(i => i.indexName !== 'SENSEX')), ...(sensex ? [sensex.index] : [])],
     indicesTs, wrap, movers,
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
-    intraday, fpi, errors,
+    intraday, fpi, rsi500, errors,
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
   equities,
   names: { ...(prev?.names || {}), ...(wrap ? wrapNames(wrap) : {}), ...NAMES },
 };
 
-await fs.rm(OUT, { recursive: true, force: true });
+await fs.rm(OUT, { recursive: true, force: true }).catch(() => {});
 await fs.mkdir(OUT, { recursive: true });
 const html = await fs.readFile(path.join(ROOT, 'public', 'index.html'), 'utf8');
 await fs.writeFile(path.join(OUT, 'index.html'), html.replace('</head>', '<script>window.NSE_STATIC = true</script>\n</head>'));
 await fs.copyFile(path.join(ROOT, 'public', 'shared.js'), path.join(OUT, 'shared.js'));
 await fs.writeFile(path.join(OUT, 'data.json'), JSON.stringify(data));
 await fs.writeFile(path.join(OUT, '.nojekyll'), '');
+if (rsiBase) await fs.writeFile(path.join(OUT, 'rsi-base.json'), JSON.stringify(rsiBase));
 console.log(`Built site/ — NSE data as of ${indicesTs}, ${equities.length} stocks, ${intraday.points.length} intraday points` +
   (Object.keys(errors).length ? `, errors: ${Object.keys(errors).join(', ')}` : ''));

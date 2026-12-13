@@ -8,6 +8,7 @@ import { NAMES } from './names.js';
 import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
+import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from './lib/rsi500.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4317;
@@ -17,7 +18,7 @@ const state = {
   indices: [], indicesTs: null, wrap: null,
   movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
   history: {}, intraday: { date: null, points: [] },
-  fpi: { latest: null, days: [] },
+  fpi: { latest: null, days: [] }, rsi500: null,
   errors: {}, updated: {},
 };
 const equities = new Map(); // symbol -> stock (from the A–Z sweep)
@@ -86,6 +87,29 @@ async function pollFpi() {
   });
   push();
 }
+// NIFTY 500 RSI: base saved in data/, history refreshed politely outside market hours, ranked after each equities sweep
+const rsiFile = path.join(DIR, 'data', 'rsi-base.json');
+let rsiBase = null;
+function rankRsiNow() {
+  if (!rsiBase) return;
+  const date = nseDate(state.indicesTs);
+  if (equities.size) rollBase(rsiBase, s => equities.get(s)?.preClosePrice ?? null, prevTradingDay(state.history['NIFTY 50'], date));
+  state.rsi500 = rankRsi(rsiBase, s => { const q = equities.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date);
+}
+async function pollRsi() {
+  await job('rsi500', async () => {
+    if (!rsiBase) rsiBase = JSON.parse(await fs.readFile(rsiFile, 'utf8').catch(() => 'null'));
+    if (!status().open) {
+      const res = await refreshBase(rsiBase, await fetchNifty500());
+      rsiBase = res.base;
+      console.log(`[rsi500] ${res.calls} history calls, ${res.missing} missing${res.blocked ? ', stopped on 403' : ''}`);
+      await fs.mkdir(path.dirname(rsiFile), { recursive: true });
+      await fs.writeFile(rsiFile, JSON.stringify(rsiBase));
+    }
+    rankRsiNow();
+  });
+  push();
+}
 async function pollWrap() {
   await job('wrap', async () => { state.wrap = await fetchWrap(); Object.assign(names, wrapNames(state.wrap), NAMES); });
   push();
@@ -101,6 +125,7 @@ async function pollEquities() {
     for (const s of eq) equities.set(s.symbol, s);
     equitiesAt = Date.now();
     state.active = mostActive(eq);
+    rankRsiNow();
   });
   push();
 }
@@ -178,6 +203,7 @@ http.createServer(async (req, res) => {
   every(pollIndices, 60e3);
   every(pollSensex, 60e3);
   every(pollFpi, 30 * 60e3); // NSDL publishes once a day
+  setTimeout(() => every(pollRsi, 30 * 60e3), 20e3); // after the first equities sweep
   every(pollWrap, 60e3);
   every(pollMovers, 120e3);
   every(pollEquities, 180e3);

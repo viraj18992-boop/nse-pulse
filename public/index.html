@@ -85,6 +85,17 @@
   .days div{flex:1;position:relative;height:100%;min-width:4px;max-width:22px}
   .days div b{position:absolute;left:0;right:0;border-radius:2px}
   @media (max-width:1000px){.fpiGrid{grid-template-columns:minmax(0,1fr)}}
+  .r500Grid{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1fr) minmax(0,1fr);gap:24px}
+  .r500Grid h4{font-size:11px;font-weight:500;color:var(--muted);margin-bottom:8px}
+  .zones{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:8px 0 6px;background:var(--line)}
+  .hist{display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:14px}
+  .hist div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:10px;color:var(--muted)}
+  .hist b{width:100%;border-radius:2px 2px 0 0;min-height:1px}
+  .rbar{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end}
+  .rbar i{width:44px;height:6px;background:var(--line);border-radius:3px;position:relative;overflow:hidden}
+  .rbar i b{position:absolute;left:0;top:0;bottom:0}
+  .r500 td .co{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @media (max-width:1100px){.r500Grid{grid-template-columns:minmax(0,1fr)}}
   .note{color:var(--muted);font-size:12px;margin-bottom:4px}.note:empty{display:none}
   .tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;display:none}
   table{width:100%;border-collapse:collapse}
@@ -181,6 +192,10 @@
   <div class="card wl">
     <h3>My Watchlist <small>use the search box to add</small></h3>
     <table class="num" id="watch"></table>
+  </div>
+  <div class="card r500" style="grid-column:1/-1">
+    <h3>NIFTY 500 · RSI (14) <small id="r500Sub">Daily RSI of every NIFTY 500 stock</small></h3>
+    <div class="r500Grid" id="r500Body"><div class="empty">Loading NIFTY 500 RSI…</div></div>
   </div>
   <div class="card fpi" style="grid-column:1/-1">
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
@@ -443,6 +458,31 @@ document.querySelectorAll('.tabs[data-g]').forEach(t => t.onclick = e => {
   t.dataset.g === 'mov' ? renderMovers() : renderActive();
 });
 
+// ---------- NIFTY 500 RSI ----------
+function renderRsi500() {
+  const r = S.rsi500;
+  if (!r?.count) { $('r500Body').innerHTML = `<div class="empty">${S.errors?.rsi500 ? 'Could not load NIFTY 500 RSI — retrying' : 'Building NIFTY 500 RSI from daily history… (first run takes a few minutes)'}</div>`; return; }
+  const d = r.asOf ? new Date(r.asOf + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short'}) : '';
+  $('r500Sub').textContent = `${r.count} of 500 stocks · daily closes, rolled forward with the latest price${d ? ` (${d})` : ''}`;
+  const pct = v => v / r.count * 100;
+  const hmx = Math.max(...r.buckets, 1);
+  const zoneCol = k => k >= 7 ? 'var(--down)' : k < 3 ? 'var(--up)' : 'var(--accent)';
+  const table = (rows, label) => `<table class="num"><tr><th>#</th><th style="text-align:left">${label}</th><th>LTP</th><th>Chg %</th><th>RSI</th></tr>` +
+    rows.map((s, i) => `<tr><td class="muted" style="text-align:left;width:22px">${i + 1}</td><td style="text-align:left"><span class="sym">${esc(s.symbol)}</span><span class="co" title="${esc(s.name)} · ${esc(s.industry)}">${esc(s.name)} · ${esc(s.industry)}</span></td>
+      <td>${fmt(s.ltp)}</td><td>${s.change == null ? '—' : `<span class="pill ${cls(s.change)}">${sgn(s.change)}%</span>`}</td>
+      <td><span class="rbar"><b class="${s.rsi >= 70 ? 'down' : s.rsi <= 30 ? 'up' : ''}">${fmt(s.rsi, 1)}</b><i><b style="width:${s.rsi}%;background:${s.rsi >= 70 ? 'var(--down)' : s.rsi <= 30 ? 'var(--up)' : 'var(--accent)'}"></b></i></span></td></tr>`).join('') + '</table>';
+  $('r500Body').innerHTML = `
+    <div>
+      <h4>Where NIFTY 500 stands</h4>
+      <div class="zones"><div style="width:${pct(r.oversold)}%;background:var(--up)"></div><div style="width:${pct(r.neutral)}%;background:var(--accent);opacity:.5"></div><div style="width:${pct(r.overbought)}%;background:var(--down)"></div></div>
+      <div class="legend num"><span class="up">${r.oversold} oversold ≤30</span><span class="muted">${r.neutral} neutral</span><span class="down">${r.overbought} overbought ≥70</span></div>
+      <div class="hist num">${r.buckets.map((n, k) => `<div title="RSI ${k * 10}–${k * 10 + 10}: ${n} stocks"><span>${n || ''}</span><b style="height:${n / hmx * 70}%;background:${zoneCol(k)};opacity:${k >= 3 && k < 7 ? .5 : 1}"></b><span>${k * 10}</span></div>`).join('')}</div>
+      <div class="muted" style="font-size:11px;margin-top:8px">Number of stocks in each RSI band. High RSI means strong recent gains (possibly stretched); low RSI means strong recent falls.</div>
+    </div>
+    <div><h4>Highest RSI — top 10 (overbought end)</h4>${table(r.top, 'Stock')}</div>
+    <div><h4>Lowest RSI — top 10 (oversold end)</h4>${table(r.bottom, 'Stock')}</div>`;
+}
+
 // ---------- FPI flows (NSDL) ----------
 const crore = n => (n >= 0 ? '+' : '−') + '₹' + fmt(Math.abs(n)) + ' Cr';
 function renderFpi() {
@@ -546,7 +586,7 @@ sugg.onclick = e => { const b = e.target.closest('[data-s]'); if (b) addSym(b.da
 document.addEventListener('click', e => { if (!e.target.closest('.right')) { sList = []; showSugg(); } });
 
 // ---------- live stream ----------
-function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderFpi(); }
+function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderFpi(); }
 if (STATIC) {
   $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), FPI flows from NSDL, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
