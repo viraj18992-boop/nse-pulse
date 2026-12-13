@@ -69,6 +69,22 @@
   .rsiHead b{font-size:14px}
   .rsiHint{margin-left:auto;font-size:11px}
   .tk .r{font-size:11px;color:var(--muted);margin-top:2px}
+  .fpiGrid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.2fr) minmax(0,1fr);gap:24px}
+  .fpiGrid h4{font-size:11px;font-weight:500;color:var(--muted);margin-bottom:8px}
+  .fpiBig{font-size:26px;font-weight:700;line-height:1.1}
+  .fpiKV{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12px}
+  .fpiKV:last-child{border-bottom:0}
+  .div{display:grid;grid-template-columns:110px minmax(0,1fr) 84px;align-items:center;gap:8px;font-size:12px;padding:3px 0}
+  .div .trk{position:relative;height:10px}
+  .div .trk::before{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--line)}
+  .div .bar{position:absolute;top:0;height:10px;border-radius:2px}
+  .div .val{text-align:right}
+  .days{display:flex;align-items:center;gap:3px;height:120px;position:relative}
+  .days::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line)}
+  .days{justify-content:flex-end}
+  .days div{flex:1;position:relative;height:100%;min-width:4px;max-width:22px}
+  .days div b{position:absolute;left:0;right:0;border-radius:2px}
+  @media (max-width:1000px){.fpiGrid{grid-template-columns:minmax(0,1fr)}}
   .note{color:var(--muted);font-size:12px;margin-bottom:4px}.note:empty{display:none}
   .tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;display:none}
   table{width:100%;border-collapse:collapse}
@@ -166,7 +182,11 @@
     <h3>My Watchlist <small>use the search box to add</small></h3>
     <table class="num" id="watch"></table>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial)</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="card fpi" style="grid-column:1/-1">
+    <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
+    <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
+  </div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -423,6 +443,43 @@ document.querySelectorAll('.tabs[data-g]').forEach(t => t.onclick = e => {
   t.dataset.g === 'mov' ? renderMovers() : renderActive();
 });
 
+// ---------- FPI flows (NSDL) ----------
+const crore = n => (n >= 0 ? '+' : '−') + '₹' + fmt(Math.abs(n)) + ' Cr';
+function renderFpi() {
+  const f = S.fpi?.latest, days = S.fpi?.days || [];
+  if (!f) { $('fpiBody').innerHTML = `<div class="empty">${S.errors?.fpi ? 'Could not load the NSDL FPI report — retrying' : 'Loading NSDL FPI report…'}</div>`; return; }
+  const d = new Date(f.date + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'});
+  $('fpiSub').textContent = `Foreign portfolio investors · NSDL report for ${d}`;
+  const cat = n => f.categories.find(c => c.name === n);
+  const eq = cat('Equity');
+  const LABELS = [['Equity', 'Equity'], ['Debt-General Limit', 'Debt (general)'], ['Debt-VRR', 'Debt (VRR)'], ['Debt-FAR', 'Debt (FAR)'],
+    ['Hybrid', 'Hybrid'], ['Mutual Funds', 'Mutual funds'], ['AIFs', 'AIFs']];
+  const rows = LABELS.map(([k, label]) => [label, cat(k)?.net]).filter(r => r[1] != null);
+  const mx = Math.max(...rows.map(r => Math.abs(r[1])), 1);
+  const route = n => eq?.routes.find(r => r.route.startsWith(n));
+  const se = route('Stock'), pm = route('Primary');
+  const dmx = Math.max(...days.map(x => Math.abs(x.equity ?? 0)), 1);
+  $('fpiBody').innerHTML = `
+    <div>
+      <h4>Net investment, all categories</h4>
+      <div class="fpiBig num ${cls(f.total.net)}">${crore(f.total.net)}</div>
+      <div class="muted num" style="margin:2px 0 12px">${f.total.netUsd >= 0 ? '+' : '−'}US$ ${fmt(Math.abs(f.total.netUsd))} M · ₹${fmt(f.usdInr, 2)} per US$</div>
+      <div class="fpiKV num"><span class="muted">Equity net</span><b class="${cls(eq?.net)}">${eq ? crore(eq.net) : '—'}</b></div>
+      ${se ? `<div class="fpiKV num"><span class="muted">· via stock exchange</span><span class="${cls(se.net)}">${crore(se.net)}</span></div>` : ''}
+      ${pm ? `<div class="fpiKV num"><span class="muted">· primary market & others</span><span class="${cls(pm.net)}">${crore(pm.net)}</span></div>` : ''}
+      <div class="fpiKV num"><span class="muted">Gross buy / sell</span><span>₹${fmt(f.total.buy, 0)} / ₹${fmt(f.total.sell, 0)} Cr</span></div>
+    </div>
+    <div>
+      <h4>Net by category (₹ Cr)</h4>
+      ${rows.map(([n, v]) => { const w = Math.abs(v) / mx * 50; return `<div class="div num"><span>${esc(n)}</span><span class="trk"><i class="bar" style="background:var(--${v >= 0 ? 'up' : 'down'});${v >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="val ${cls(v)}">${sgn(v)}</span></div>`; }).join('')}
+    </div>
+    <div>
+      <h4>Daily equity net (₹ Cr)</h4>
+      <div class="days">${days.map(x => { const v = x.equity ?? 0, h = Math.abs(v) / dmx * 50; return `<div title="${esc(x.date)}: ${esc(crore(v))}"><b style="background:var(--${v >= 0 ? 'up' : 'down'});height:${h}%;${v >= 0 ? `bottom:50%` : `top:50%`}"></b></div>`; }).join('')}</div>
+      <div class="muted" style="font-size:11px;margin-top:6px">${days.length < 2 ? 'The trend fills in as each day\'s NSDL report arrives (1 day recorded so far).' : `${days.length} reporting days · ${esc(days[0].date)} to ${esc(days[days.length - 1].date)}`}</div>
+    </div>`;
+}
+
 // ---------- watchlist ----------
 function renderWatch() {
   $('watch').innerHTML = watch.length ? watch.map(sym => {
@@ -489,9 +546,9 @@ sugg.onclick = e => { const b = e.target.closest('[data-s]'); if (b) addSym(b.da
 document.addEventListener('click', e => { if (!e.target.closest('.right')) { sList = []; showSugg(); } });
 
 // ---------- live stream ----------
-function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); }
+function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), FPI flows from NSDL, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { NAMES } from './names.js';
 import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
+import { fetchFpi, addFpiDay } from './lib/fpi.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4317;
@@ -16,6 +17,7 @@ const state = {
   indices: [], indicesTs: null, wrap: null,
   movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
   history: {}, intraday: { date: null, points: [] },
+  fpi: { latest: null, days: [] },
   errors: {}, updated: {},
 };
 const equities = new Map(); // symbol -> stock (from the A–Z sweep)
@@ -72,6 +74,17 @@ async function pollSensex() {
     state.history.SENSEX = s.history;
   });
   push(); push('history');
+}
+const fpiFile = path.join(DIR, 'data', 'fpi-days.json');
+async function pollFpi() {
+  await job('fpi', async () => {
+    if (!state.fpi.days.length) state.fpi.days = JSON.parse(await fs.readFile(fpiFile, 'utf8').catch(() => '[]'));
+    const f = await fetchFpi();
+    state.fpi = { latest: f, days: addFpiDay(state.fpi.days, f) };
+    await fs.mkdir(path.dirname(fpiFile), { recursive: true });
+    await fs.writeFile(fpiFile, JSON.stringify(state.fpi.days));
+  });
+  push();
 }
 async function pollWrap() {
   await job('wrap', async () => { state.wrap = await fetchWrap(); Object.assign(names, wrapNames(state.wrap), NAMES); });
@@ -164,6 +177,7 @@ http.createServer(async (req, res) => {
   console.log(`NSE Pulse running at http://localhost:${PORT}`);
   every(pollIndices, 60e3);
   every(pollSensex, 60e3);
+  every(pollFpi, 30 * 60e3); // NSDL publishes once a day
   every(pollWrap, 60e3);
   every(pollMovers, 120e3);
   every(pollEquities, 180e3);

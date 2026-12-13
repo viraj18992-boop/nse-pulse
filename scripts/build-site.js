@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { NAMES } from '../names.js';
 import { fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
+import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'site');
@@ -38,6 +39,12 @@ const [sensex, idx, wrap, movers, eq, history] = await Promise.all([
 ]);
 if (!idx && !prev) { console.error('No index data and no previous snapshot — aborting.'); process.exit(1); }
 
+// FPI: NSDL publishes once a day, so refetch at most hourly
+const prevFpi = ps.fpi || { latest: null, days: [] };
+const fpiFresh = prevFpi.latest && Date.now() - prevFpi.latest.fetchedAt < 60 * 60e3;
+const fpiLatest = fpiFresh ? prevFpi.latest : await attempt('fpi', fetchFpi, prevFpi.latest);
+const fpi = { latest: fpiLatest, days: addFpiDay(prevFpi.days, fpiLatest) };
+
 const indicesTs = idx?.ts || ps.indicesTs || null;
 const date = nseDate(indicesTs);
 const intraday = ps.intraday?.date === date ? ps.intraday : { date, points: [] };
@@ -53,7 +60,7 @@ const data = {
     indices: [...(idx?.indices || (ps.indices || []).filter(i => i.indexName !== 'SENSEX')), ...(sensex ? [sensex.index] : [])],
     indicesTs, wrap, movers,
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
-    intraday, errors,
+    intraday, fpi, errors,
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
   equities,
