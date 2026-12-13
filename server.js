@@ -1,0 +1,162 @@
+// NSE Pulse — local server that polls the NSE MCP servers and streams updates to the browser (SSE).
+// For the hosted GitHub Pages version see scripts/build-site.js.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NAMES } from './names.js';
+import { LIVE, call, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
+import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 4317;
+
+// ---------- state ----------
+const state = {
+  indices: [], indicesTs: null, wrap: null,
+  movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
+  history: {}, intraday: { date: null, points: [] },
+  errors: {}, updated: {},
+};
+const equities = new Map(); // symbol -> stock (from the A–Z sweep)
+let equitiesAt = 0;
+const names = { ...NAMES };
+const status = () => marketStatus(state.indicesTs);
+
+// ---------- SSE ----------
+const clients = new Set();
+function payload(kind) {
+  if (kind === 'history') return { history: state.history };
+  const { history, ...rest } = state;
+  return { ...rest, market: status(), serverTime: Date.now() };
+}
+function push(kind = 'state') {
+  const msg = `event: ${kind}\ndata: ${JSON.stringify(payload(kind))}\n\n`;
+  for (const res of clients) res.write(msg);
+}
+
+async function job(name, fn) {
+  try { await fn(); delete state.errors[name]; state.updated[name] = Date.now(); }
+  catch (e) { state.errors[name] = String(e.message || e); console.error(`[${name}]`, state.errors[name]); }
+}
+
+// ---------- intraday persistence ----------
+const dataDir = path.join(DIR, 'data');
+const intradayFile = d => path.join(dataDir, `intraday-${d}.json`);
+async function loadIntraday(d) {
+  try { state.intraday = { date: d, points: JSON.parse(await fs.readFile(intradayFile(d), 'utf8')) }; }
+  catch { state.intraday = { date: d, points: [] }; }
+}
+async function saveIntraday() {
+  await fs.mkdir(dataDir, { recursive: true });
+  await fs.writeFile(intradayFile(state.intraday.date), JSON.stringify(state.intraday.points));
+}
+
+// ---------- pollers ----------
+async function pollIndices() {
+  await job('indices', async () => {
+    const r = await fetchIndices();
+    state.indices = r.indices;
+    state.indicesTs = r.ts;
+    const d = nseDate(r.ts);
+    if (d && state.intraday.date !== d) await loadIntraday(d);
+    if (status().open && addIntradayPoint(state.intraday.points, r.nifty, r.ts)) await saveIntraday();
+  });
+  push();
+}
+async function pollWrap() {
+  await job('wrap', async () => { state.wrap = await fetchWrap(); Object.assign(names, wrapNames(state.wrap), NAMES); });
+  push();
+}
+async function pollMovers() {
+  await job('movers', async () => { state.movers = await fetchMovers(); });
+  push();
+}
+async function pollEquities() {
+  await job('equities', async () => {
+    const eq = await fetchEquities();
+    equities.clear();
+    for (const s of eq) equities.set(s.symbol, s);
+    equitiesAt = Date.now();
+    state.active = mostActive(eq);
+  });
+  push();
+}
+async function pollHistory() {
+  await job('history', async () => { state.history = await fetchHistory(state.history); });
+  push('history');
+}
+const every = (fn, ms) => { fn(); setInterval(fn, ms); };
+
+// ---------- watchlist helpers ----------
+const quoteCache = new Map(), sparkCache = new Map();
+async function quote(sym) {
+  const fresh = Date.now() - equitiesAt < 4 * 60e3 && equities.get(sym);
+  if (fresh && !status().open) return fresh;
+  const c = quoteCache.get(sym);
+  if (c && Date.now() - c.at < 45e3) return c.q;
+  const r = await call(LIVE, 'cm_get_stock_quote', { symbol: sym });
+  if (!r.stock) throw new Error('not found');
+  quoteCache.set(sym, { at: Date.now(), q: r.stock });
+  return r.stock;
+}
+async function spark(sym) {
+  const c = sparkCache.get(sym);
+  if (c && Date.now() - c.at < 6 * 3600e3) return c.v;
+  const v = await fetchStockSpark(sym);
+  sparkCache.set(sym, { at: Date.now(), v });
+  return v;
+}
+async function search(q) {
+  const out = rankSearch(q, new Set(equities.keys()), names, s => equities.get(s)?.value || 0);
+  if (out.length || !/^[A-Za-z0-9&-]{1,20}$/.test(q.trim())) return out;
+  // equities sweep not loaded yet, or an unusual symbol: ask NSE directly
+  const r = await call(LIVE, 'cm_get_equity_stocks', { limit: 8, symbolFilter: q.trim().toUpperCase() }).catch(() => ({}));
+  return (r.stocks || []).filter(s => s.series === 'EQ').map(s => ({ symbol: s.symbol, name: names[s.symbol] || null }));
+}
+
+// ---------- HTTP ----------
+const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+const SYM = /^[A-Z0-9&\-]{1,20}$/;
+const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/shared.js': ['shared.js', 'text/javascript; charset=utf-8'] };
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  try {
+    if (u.pathname === '/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`event: history\ndata: ${JSON.stringify(payload('history'))}\n\n`);
+      res.write(`event: state\ndata: ${JSON.stringify(payload('state'))}\n\n`);
+      clients.add(res);
+      const ka = setInterval(() => res.write(': ka\n\n'), 25e3);
+      req.on('close', () => { clearInterval(ka); clients.delete(res); });
+      return;
+    }
+    if (u.pathname === '/api/quotes') {
+      const syms = (u.searchParams.get('s') || '').toUpperCase().split(',').filter(s => SYM.test(s)).slice(0, 30);
+      const out = await Promise.all(syms.map(async s => {
+        try {
+          const [q, sp] = await Promise.all([quote(s), spark(s).catch(() => [])]);
+          return { symbol: s, ltp: q.lastTradedPrice, change: q.perChange, spark: sp };
+        } catch (e) { return { symbol: s, error: String(e.message) }; }
+      }));
+      return json(res, 200, out);
+    }
+    if (u.pathname === '/api/search') return json(res, 200, await search(u.searchParams.get('q') || ''));
+    const f = FILES[u.pathname];
+    if (f) {
+      res.writeHead(200, { 'Content-Type': f[1], 'Cache-Control': 'no-cache' });
+      return res.end(await fs.readFile(path.join(DIR, 'public', f[0])));
+    }
+    res.writeHead(404); res.end('Not found');
+  } catch (e) { json(res, 500, { error: String(e.message || e) }); }
+}).listen(PORT, () => {
+  console.log(`NSE Pulse running at http://localhost:${PORT}`);
+  every(pollIndices, 60e3);
+  every(pollWrap, 60e3);
+  every(pollMovers, 120e3);
+  every(pollEquities, 180e3);
+  every(pollHistory, 6 * 3600e3);
+  setInterval(() => push(), 15e3); // keep market status / clocks fresh
+});

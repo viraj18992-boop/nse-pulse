@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NSE Live Dashboard — Mockup</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#121826; --panel2:#171f30; --line:#222c40; --text:#e6ebf5; --muted:#8a95ab;
+    --up:#22c55e; --down:#ef4444; --accent:#3b82f6; --upbg:rgba(34,197,94,.12); --downbg:rgba(239,68,68,.12);
+  }
+  body.light{
+    --bg:#f4f6fa; --panel:#ffffff; --panel2:#f7f9fc; --line:#e3e8f0; --text:#101828; --muted:#667085;
+    --up:#16a34a; --down:#dc2626; --accent:#2563eb; --upbg:rgba(22,163,74,.10); --downbg:rgba(220,38,38,.10);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",Inter,system-ui,sans-serif;width:1440px}
+  .num{font-variant-numeric:tabular-nums}
+  .up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)}
+  header{display:flex;align-items:center;gap:24px;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-weight:700;font-size:16px;letter-spacing:.2px}
+  .brand span{color:var(--accent)}
+  .status{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;background:var(--upbg);color:var(--up);font-weight:600;font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--up);box-shadow:0 0 0 3px var(--upbg)}
+  .search{margin-left:auto;width:280px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--muted)}
+  .clock{color:var(--muted)}
+  .tickers{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;padding:16px 24px 0}
+  .tk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-end}
+  .tk .n{white-space:nowrap;font-size:12px;color:var(--muted);font-weight:600}
+  .tk .v{font-size:18px;font-weight:700;margin-top:2px}
+  .tk .c{font-size:12px;font-weight:600;white-space:nowrap}
+  main{display:grid;grid-template-columns:1fr 1fr 360px;gap:12px;padding:12px 24px 24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card h3{font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .card h3 small{font-weight:400;color:var(--muted);font-size:11px}
+  .span2{grid-column:span 2}
+  .tabs{display:flex;gap:4px}
+  .tabs b{font-weight:500;font-size:11px;padding:3px 8px;border-radius:6px;color:var(--muted)}
+  .tabs b.on{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  .chartHead{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+  .chartHead .big{font-size:26px;font-weight:700}
+  .ohlc{display:flex;gap:18px;color:var(--muted);font-size:12px;margin-left:auto}
+  .ohlc b{color:var(--text);font-weight:600}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:11px;color:var(--muted);font-weight:500;text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:none}
+  td .sym{font-weight:600} td .co{display:block;font-size:11px;color:var(--muted)}
+  .pill{display:inline-block;min-width:62px;text-align:center;padding:2px 6px;border-radius:6px;font-weight:600}
+  .pill.up{background:var(--upbg)} .pill.down{background:var(--downbg)}
+  .breadth .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin:10px 0 8px}
+  .breadth .legend{display:flex;justify-content:space-between;font-size:12px}
+  .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .stat>div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px}
+  .stat .k{font-size:11px;color:var(--muted)} .stat .v{font-size:16px;font-weight:700}
+  .heat{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .heat div{border-radius:6px;padding:10px 8px;height:96px;display:flex;flex-direction:column;justify-content:space-between;color:#fff}
+  .heat .s{font-size:11px;font-weight:600;opacity:.95} .heat .p{font-size:14px;font-weight:700}
+  .wl td{padding:8px 4px}
+  .foot{grid-column:1/-1;display:flex;justify-content:space-between;color:var(--muted);font-size:11px;padding-top:2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">NSE <span>Pulse</span></div>
+  <div class="status"><span class="dot"></span>Market Open</div>
+  <div class="clock num">Fri, 11 Dec 2026 · 13:42:08 IST · Updated 4s ago</div>
+  <div class="search">Search symbol — e.g. RELIANCE, TCS</div>
+</header>
+
+<section class="tickers" id="tickers"></section>
+
+<main>
+  <div class="card span2">
+    <h3>NIFTY 50 · Intraday <div class="tabs"><b class="on">1D</b><b>5D</b><b>1M</b><b>6M</b><b>1Y</b></div></h3>
+    <div class="chartHead">
+      <span class="big num">24,812.35</span><span class="up num" style="font-weight:600">+186.40 (+0.76%)</span>
+      <div class="ohlc num"><span>O <b>24,640.10</b></span><span>H <b>24,836.90</b></span><span>L <b>24,602.55</b></span><span>Prev <b>24,625.95</b></span></div>
+    </div>
+    <svg id="main" width="100%" height="260" viewBox="0 0 900 260" preserveAspectRatio="none"></svg>
+  </div>
+
+  <div class="card breadth">
+    <h3>Market Breadth <small>NSE · all equities</small></h3>
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <span style="font-size:22px;font-weight:700" class="num up">1.84</span><span class="muted">Advance / Decline ratio</span>
+    </div>
+    <div class="bar"><div style="width:62%;background:var(--up)"></div><div style="width:4%;background:var(--muted)"></div><div style="width:34%;background:var(--down)"></div></div>
+    <div class="legend num"><span class="up">▲ 1,842 Advances</span><span class="muted">118 Unch.</span><span class="down">▼ 1,001 Declines</span></div>
+    <div class="stat num">
+      <div><div class="k">India VIX</div><div class="v down">13.42 <small style="font-size:11px">−3.1%</small></div></div>
+      <div><div class="k">Turnover (₹ Cr)</div><div class="v">71,284</div></div>
+      <div><div class="k">52W Highs</div><div class="v up">84</div></div>
+      <div><div class="k">52W Lows</div><div class="v down">12</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Top Gainers <div class="tabs"><b class="on">NIFTY 50</b><b>All</b></div></h3>
+    <table class="num" id="gainers"></table>
+  </div>
+  <div class="card">
+    <h3>Top Losers <div class="tabs"><b class="on">NIFTY 50</b><b>All</b></div></h3>
+    <table class="num" id="losers"></table>
+  </div>
+  <div class="card">
+    <h3>Sector Heatmap <small>% change today</small></h3>
+    <div class="heat num" id="heat"></div>
+  </div>
+
+  <div class="card span2">
+    <h3>Most Active <div class="tabs"><b class="on">By Value</b><b>By Volume</b></div></h3>
+    <table class="num" id="active"></table>
+  </div>
+  <div class="card wl">
+    <h3>My Watchlist <small>+ Add</small></h3>
+    <table class="num" id="watch"></table>
+  </div>
+  <div class="foot"><span>Data: NSE live feed · indices refresh 1 min, movers 5 min</span><span>For educational purposes only — not investment advice.</span></div>
+</main>
+
+<script>
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return (seed-1)/2147483646};
+const fmt=(n,d=2)=>n.toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+function spark(up,w=90,h=28){let y=h/2,p=[];for(let i=0;i<30;i++){y+= (rnd()-(up?.58:.42))*-4;y=Math.max(3,Math.min(h-3,y));p.push(`${i*w/29},${y}`)}
+  return `<svg width="${w}" height="${h}"><polyline points="${p.join(' ')}" fill="none" stroke="var(--${up?'up':'down'})" stroke-width="1.5"/></svg>`}
+
+const idx=[["NIFTY 50",24812.35,0.76],["SENSEX",81640.22,0.71],["NIFTY BANK",53218.60,1.12],["NIFTY IT",41204.15,-0.48],["MIDCAP 100",57112.80,0.94],["INDIA VIX",13.42,-3.10]];
+tickers.innerHTML=idx.map(([n,v,c])=>{const u=c>=0;return `<div class="tk"><div><div class="n">${n}</div><div class="v num">${fmt(v)}</div>
+  <div class="c num ${u?'up':'down'}">${u?'▲':'▼'} ${fmt(Math.abs(v*c/100))} (${u?'+':''}${c.toFixed(2)}%)</div></div>${spark(u,64,26)}</div>`}).join('');
+
+// main chart
+(function(){const W=900,H=260,pad=34;let v=24626,pts=[];for(let i=0;i<260;i++){v+=(rnd()-.47)*14;if(i<15)v=24640-i*2.5;pts.push(v)}
+  const mn=Math.min(...pts)-15,mx=Math.max(...pts)+15,X=i=>i*(W-pad)/375,Y=p=>10+(mx-p)/(mx-mn)*(H-40);
+  let g='';for(let k=0;k<5;k++){const p=mn+(mx-mn)*k/4;g+=`<line x1="0" x2="${W-pad}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/><text x="${W-30}" y="${Y(p)+4}" font-size="10" fill="var(--muted)">${Math.round(p)}</text>`}
+  ['09:15','10:30','11:45','13:00','14:15','15:30'].forEach((t,i)=>g+=`<text x="${X(i*75)}" y="${H-6}" font-size="10" fill="var(--muted)">${t}</text>`);
+  const line=pts.map((p,i)=>`${X(i)},${Y(p)}`).join(' ');
+  g+=`<defs><linearGradient id="gr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--up)" stop-opacity=".25"/><stop offset="1" stop-color="var(--up)" stop-opacity="0"/></linearGradient></defs>`;
+  g+=`<polygon points="${X(0)},${H-24} ${line} ${X(259)},${H-24}" fill="url(#gr)"/>`;
+  g+=`<line x1="0" x2="${W-pad}" y1="${Y(24626)}" y2="${Y(24626)}" stroke="var(--muted)" stroke-dasharray="4 4" opacity=".6"/>`;
+  g+=`<polyline points="${line}" fill="none" stroke="var(--up)" stroke-width="2"/>`;
+  g+=`<circle cx="${X(259)}" cy="${Y(pts[259])}" r="4" fill="var(--up)"/>`;
+  main.innerHTML=g})();
+
+const row=(s,co,ltp,c)=>{const u=c>=0;return `<tr><td><span class="sym">${s}</span><span class="co">${co}</span></td><td>${fmt(ltp)}</td><td><span class="pill ${u?'up':'down'}">${u?'+':''}${c.toFixed(2)}%</span></td></tr>`};
+const head='<tr><th>Symbol</th><th>LTP</th><th>Chg %</th></tr>';
+gainers.innerHTML=head+[["ADANIENT","Adani Enterprises",2984.5,4.82],["TATAMOTORS","Tata Motors",812.3,3.65],["SBIN","State Bank of India",842.15,2.91],["HDFCBANK","HDFC Bank",1782.4,2.34],["BAJFINANCE","Bajaj Finance",7412.0,2.12],["M&M","Mahindra & Mahindra",2954.75,1.88]].map(r=>row(...r)).join('');
+losers.innerHTML=head+[["INFY","Infosys",1842.6,-2.21],["WIPRO","Wipro",288.45,-1.94],["HCLTECH","HCL Technologies",1764.3,-1.42],["NESTLEIND","Nestlé India",2231.9,-1.18],["ASIANPAINT","Asian Paints",2398.05,-0.96],["SUNPHARMA","Sun Pharma",1712.2,-0.71]].map(r=>row(...r)).join('');
+
+const sec=[["BANK",1.12],["AUTO",1.46],["FIN SERV",0.98],["METAL",2.03],["ENERGY",0.64],["REALTY",1.71],["PSU BANK",2.38],["INFRA",0.52],["IT",-0.48],["FMCG",-0.31],["PHARMA",-0.22],["MEDIA",-1.05]];
+heat.innerHTML=sec.map(([s,c])=>{const a=Math.min(1,Math.abs(c)/2.4)*.75+.25;const col=c>=0?`rgba(22,163,74,${a})`:`rgba(220,38,38,${a})`;return `<div style="background:${col}"><span class="s">${s}</span><span class="p">${c>0?'+':''}${c.toFixed(2)}%</span></div>`}).join('');
+
+active.innerHTML='<tr><th>Symbol</th><th>LTP</th><th>Chg %</th><th>Volume</th><th>Value (₹ Cr)</th><th>Day Range</th><th>Trend</th></tr>'+
+ [["HDFCBANK","HDFC Bank",1782.4,2.34,"1.82 Cr",3241],["RELIANCE","Reliance Industries",1298.6,0.84,"1.41 Cr",1832],["ADANIENT","Adani Enterprises",2984.5,4.82,"58.2 L",1736],["ICICIBANK","ICICI Bank",1312.05,1.21,"1.05 Cr",1377],["INFY","Infosys",1842.6,-2.21,"72.4 L",1334]]
+ .map(([s,co,l,c,vol,val])=>{const u=c>=0,lo=l*.982,hi=l*1.011,pos=u?78:22;return `<tr><td><span class="sym">${s}</span><span class="co">${co}</span></td><td>${fmt(l)}</td><td><span class="pill ${u?'up':'down'}">${u?'+':''}${c.toFixed(2)}%</span></td><td>${vol}</td><td>${fmt(val,0)}</td>
+ <td><div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;font-size:11px" class="muted">${fmt(lo,0)}<div style="width:70px;height:4px;background:var(--line);border-radius:2px;position:relative"><div style="position:absolute;left:${pos}%;top:-3px;width:2px;height:10px;background:var(--text)"></div></div>${fmt(hi,0)}</div></td><td>${spark(u,80,24)}</td></tr>`}).join('');
+
+watch.innerHTML=[["RELIANCE",1298.6,0.84],["TCS",4102.35,-0.62],["ITC",468.9,0.37],["LT",3688.1,1.15],["TITAN",3412.45,-0.28]]
+ .map(([s,l,c])=>{const u=c>=0;return `<tr><td><span class="sym">${s}</span></td><td>${spark(u,70,22)}</td><td>${fmt(l)}<span class="co ${u?'up':'down'}">${u?'+':''}${c.toFixed(2)}%</span></td></tr>`}).join('');
+
+if(location.hash==='#light')document.body.classList.add('light');
+</script>
+</body>
+</html>

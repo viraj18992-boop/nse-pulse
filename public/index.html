@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NSE Pulse — Live Market Dashboard</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#121826; --panel2:#171f30; --line:#222c40; --text:#e6ebf5; --muted:#8a95ab;
+    --up:#22c55e; --down:#ef4444; --accent:#3b82f6; --upbg:rgba(34,197,94,.12); --downbg:rgba(239,68,68,.12);
+  }
+  :root.light{
+    --bg:#f4f6fa; --panel:#ffffff; --panel2:#f7f9fc; --line:#e3e8f0; --text:#101828; --muted:#667085;
+    --up:#16a34a; --down:#dc2626; --accent:#2563eb; --upbg:rgba(22,163,74,.10); --downbg:rgba(220,38,38,.10);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;min-width:0}
+  body{background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",Inter,system-ui,sans-serif;overflow-x:clip}
+  .num{font-variant-numeric:tabular-nums}
+  .up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-weight:700;font-size:16px}
+  .brand span{color:var(--accent)}
+  .status{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;font-weight:600;font-size:12px;background:var(--panel2);color:var(--muted)}
+  .status.open{background:var(--upbg);color:var(--up)}
+  .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+  .status.open .dot{box-shadow:0 0 0 3px var(--upbg);animation:pulse 2s infinite}
+  @keyframes pulse{50%{opacity:.4}}
+  @media (prefers-reduced-motion:reduce){.status.open .dot{animation:none}}
+  .clock{color:var(--muted)}
+  .clock b{color:var(--down);font-weight:600}
+  .right{margin-left:auto;display:flex;gap:8px;align-items:center;position:relative}
+  .search{width:280px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);font-size:14px}
+  .sugg{position:absolute;top:40px;left:0;width:280px;background:var(--panel);border:1px solid var(--line);border-radius:8px;z-index:5;overflow:hidden}
+  .sugg button{display:block;width:100%;text-align:left;padding:8px 12px}
+  .sugg button:hover,.sugg button.on{background:var(--panel2)}
+  .sugg{width:360px;max-width:calc(100vw - 24px)}
+  .smsg{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 32px);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--up);border-radius:8px;padding:8px 12px;z-index:6;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+  .smsg.bad{border-left-color:var(--down)}
+  @keyframes flash{from{background:var(--upbg)}to{background:transparent}}
+  tr.flash td{animation:flash 2s ease-out}
+  @media (prefers-reduced-motion:reduce){tr.flash td{animation:none;background:var(--upbg)}}
+  .theme{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+  .tickers{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:16px 24px 0}
+  .tk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
+  .tk .n{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+  .tk .v{font-size:18px;font-weight:700;margin-top:2px}
+  .tk .c{font-size:12px;font-weight:600;white-space:nowrap}
+  .tk svg{flex:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 360px;gap:12px;padding:12px 24px 24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card h3{font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px}
+  .card h3 small{font-weight:400;color:var(--muted);font-size:11px}
+  .span2{grid-column:span 2}
+  .tabs{display:flex;gap:4px}
+  .tabs button{font-weight:500;font-size:11px;padding:3px 8px;border-radius:6px;color:var(--muted);border:1px solid transparent}
+  .tabs button.on{background:var(--panel2);color:var(--text);border-color:var(--line)}
+  .chartHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:6px}
+  .chartHead .big{font-size:26px;font-weight:700}
+  .chartHead .chg{font-weight:600}
+  .ohlc{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--muted);font-size:12px;margin-left:auto}
+  .ohlc b{color:var(--text);font-weight:600}
+  .chartWrap{position:relative}
+  #chart{display:block;width:100%;height:260px}
+  .note{color:var(--muted);font-size:12px;margin-bottom:4px}.note:empty{display:none}
+  .tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;display:none}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:11px;color:var(--muted);font-weight:500;text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:none}
+  td .sym{font-weight:600} td .co{display:block;font-size:11px;color:var(--muted)}
+  .pill{display:inline-block;min-width:62px;text-align:center;padding:2px 6px;border-radius:6px;font-weight:600}
+  .pill.up{background:var(--upbg)} .pill.down{background:var(--downbg)}
+  .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin:10px 0 8px;background:var(--line)}
+  .legend{display:flex;justify-content:space-between;font-size:12px;gap:8px}
+  .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .stat>div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px}
+  .stat .k{font-size:11px;color:var(--muted)} .stat .v{font-size:16px;font-weight:700}
+  .heat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .heat div{border-radius:6px;padding:10px 8px;height:76px;display:flex;flex-direction:column;justify-content:space-between}
+  .heat .s{font-size:11px;font-weight:600} .heat .p{font-size:14px;font-weight:700}
+  .range{display:flex;align-items:center;gap:6px;justify-content:flex-end;font-size:11px}
+  .range i{width:70px;height:4px;background:var(--line);border-radius:2px;position:relative}
+  .range i b{position:absolute;top:-3px;width:2px;height:10px;background:var(--text)}
+  .wl td{padding:8px 4px}
+  .rm{color:var(--muted);width:24px;height:24px;border-radius:6px;margin-left:4px}
+  .rm:hover{background:var(--panel2);color:var(--down)}
+  .empty{color:var(--muted);padding:16px 0;text-align:center}
+  .err{color:var(--down);font-size:11px}
+  .foot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;color:var(--muted);font-size:11px;padding-top:2px}
+  .skel{color:transparent;background:var(--panel2);border-radius:4px}
+  @media (max-width:1200px){.tickers{grid-template-columns:repeat(3,minmax(0,1fr))} main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .span2{grid-column:1/-1}}
+  @media (max-width:720px){.tickers{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 12px 0} main{grid-template-columns:minmax(0,1fr);padding:12px} header{padding:12px} .right{margin-left:0;width:100%} .search{flex:1;width:auto} .tk svg{display:none} .hideS{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">NSE <span>Pulse</span></div>
+  <div class="status" id="status"><span class="dot"></span><span id="statusTxt">Connecting…</span></div>
+  <div class="clock num" id="clock">Waiting for data…</div>
+  <div class="right">
+    <input class="search" id="search" placeholder="Add stock — name or symbol, e.g. Infosys" aria-label="Search NSE symbol" autocomplete="off">
+    <div class="sugg" id="sugg" hidden></div>
+    <div class="smsg" id="smsg" role="status" hidden></div>
+    <button class="theme" id="theme" title="Toggle light / dark" aria-label="Toggle light or dark theme">◐</button>
+  </div>
+</header>
+
+<section class="tickers" id="tickers"></section>
+
+<main>
+  <div class="card span2">
+    <h3>NIFTY 50 <span id="rangeLbl" class="muted" style="font-weight:400;margin-right:auto">· Intraday</span>
+      <div class="tabs" id="modes" style="margin-right:8px"><button data-m="line" class="on" title="Line chart">Line</button><button data-m="candle" title="Candlestick chart">Candles</button></div>
+      <div class="tabs" id="ranges"><button data-r="1D" class="on">1D</button><button data-r="5D">5D</button><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y">1Y</button></div></h3>
+    <div class="chartHead">
+      <span class="big num" id="nLast">—</span><span class="chg num" id="nChg"></span>
+      <div class="ohlc num" id="ohlc"></div>
+    </div>
+    <div class="note" id="chartNote"></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
+  </div>
+
+  <div class="card">
+    <h3>Market Breadth <small>NSE mainboard equities</small></h3>
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <span style="font-size:22px;font-weight:700" class="num" id="adr">—</span><span class="muted">Advance / Decline ratio</span>
+    </div>
+    <div class="bar" id="bbar"></div>
+    <div class="legend num" id="blegend"></div>
+    <div class="stat num">
+      <div><div class="k">India VIX</div><div class="v" id="vix">—</div></div>
+      <div><div class="k">Indices up / down</div><div class="v" id="idxUD">—</div></div>
+      <div><div class="k">52W Highs</div><div class="v up" id="hi52">—</div></div>
+      <div><div class="k">52W Lows</div><div class="v down" id="lo52">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Top Gainers <div class="tabs" data-g="mov"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="all">All</button></div></h3>
+    <table class="num" id="gainers"></table>
+  </div>
+  <div class="card">
+    <h3>Top Losers <div class="tabs" data-g="mov"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="all">All</button></div></h3>
+    <table class="num" id="losers"></table>
+  </div>
+  <div class="card">
+    <h3>Sector Heatmap <small>% change today</small></h3>
+    <div class="heat num" id="heat"></div>
+  </div>
+
+  <div class="card span2">
+    <h3>Most Active <div class="tabs" data-g="act"><button data-v="byValue" class="on">By Value</button><button data-v="byVolume">By Volume</button></div></h3>
+    <div style="overflow-x:auto"><table class="num" id="active"></table></div>
+  </div>
+  <div class="card wl">
+    <h3>My Watchlist <small>use the search box to add</small></h3>
+    <table class="num" id="watch"></table>
+  </div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history</span><span>For educational purposes only — not investment advice.</span></div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d = 2) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
+const sgn = n => (n >= 0 ? '+' : '') + fmt(n);
+const cls = n => n >= 0 ? 'up' : 'down';
+const compact = n => n >= 1e7 ? fmt(n / 1e7) + ' Cr' : n >= 1e5 ? fmt(n / 1e5) + ' L' : fmt(n, 0);
+const store = {get(k, d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch{return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch{}}};
+
+let S = null, H = {}, lastMsg = 0;
+// Hosted (GitHub Pages) mode reads data.json snapshots instead of the local server's live stream.
+const STATIC = !!window.NSE_STATIC;
+let EQ = new Map(), NAMES = {};
+const shared = new Promise(r => window.NSE ? r(window.NSE) : addEventListener('nse-shared', () => r(window.NSE), {once: true}));
+let range = '1D', movTab = 'nifty', actTab = 'byValue';
+let watch = store.get('nse.watch', ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ITC']);
+let watchData = [];
+
+// theme
+if (store.get('nse.theme', null) === 'light') document.documentElement.classList.add('light');
+$('theme').onclick = () => { const l = document.documentElement.classList.toggle('light'); store.set('nse.theme', l ? 'light' : 'dark'); };
+
+const TICK = [['NIFTY 50','NIFTY 50'],['NIFTY BANK','NIFTY BANK'],['NIFTY NEXT 50','NIFTY NEXT 50'],['NIFTY IT','NIFTY IT'],['NIFTY MIDCAP 100','MIDCAP 100'],['INDIA VIX','INDIA VIX']];
+const SECT = [['NIFTY BANK','BANK'],['NIFTY AUTO','AUTO'],['NIFTY FIN SERVICE','FIN SERV'],['NIFTY METAL','METAL'],['NIFTY OIL AND GAS','OIL & GAS'],['NIFTY REALTY','REALTY'],['NIFTY PSU BANK','PSU BANK'],['NIFTY PVT BANK','PVT BANK'],['NIFTY IT','IT'],['NIFTY FMCG','FMCG'],['NIFTY PHARMA','PHARMA'],['NIFTY MEDIA','MEDIA'],['NIFTY HEALTHCARE','HEALTHCARE'],['NIFTY CONSR DURBL','CONS. DURABLES'],['NIFTY CHEMICALS','CHEMICALS'],['NIFTY CEMENT','CEMENT']];
+const idx = name => S?.indices.find(i => i.indexName === name);
+
+function spark(vals, up, w = 64, h = 26) {
+  if (!vals || vals.length < 2) return `<svg width="${w}" height="${h}"></svg>`;
+  const mn = Math.min(...vals), mx = Math.max(...vals), r = mx - mn || 1;
+  const p = vals.map((v, i) => `${(i * w / (vals.length - 1)).toFixed(1)},${(3 + (mx - v) / r * (h - 6)).toFixed(1)}`).join(' ');
+  return `<svg width="${w}" height="${h}" aria-hidden="true"><polyline points="${p}" fill="none" stroke="var(--${up ? 'up' : 'down'})" stroke-width="1.5"/></svg>`;
+}
+const closes = (name, n) => { const h = (H[name] || []).slice(-n).map(d => d[1]); const l = idx(name)?.last; if (l != null) h.push(l); return h; };
+
+function renderHeader() {
+  const m = S.market, st = $('status');
+  st.classList.toggle('open', m.open);
+  $('statusTxt').textContent = m.label;
+  const age = Math.round((Date.now() - lastMsg) / 1000);
+  const now = esc(new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}));
+  let tail;
+  if (STATIC) {
+    const mins = Math.floor(age / 60), ago = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ago`;
+    tail = m.open && mins > 30 ? ` · <b>snapshot delayed (${ago})</b>` : ` · snapshot ${ago}`;
+  } else tail = age > 90 ? ` · <b>connection lost — retrying</b>` : ` · updated ${age}s ago`;
+  $('clock').innerHTML = `${now} IST · NSE data as of ${esc(S.indicesTs || '—')}` + tail;
+}
+
+function renderTickers() {
+  $('tickers').innerHTML = TICK.map(([name, label]) => {
+    const i = idx(name);
+    if (!i) return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v skel">00,000.00</div><div class="c skel">loading</div></div></div>`;
+    const u = i.change >= 0;
+    return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v num">${fmt(i.last)}</div>
+      <div class="c num ${cls(i.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(i.change))} (${sgn(i.percChange)}%)</div></div>${spark(closes(name, 22), u)}</div>`;
+  }).join('');
+}
+
+// ---------- main chart ----------
+let mode = store.get('nse.chartMode', 'line');
+const toMin = ts => { const m = /(\d{2}):(\d{2})/.exec(ts.split(' ')[1] || ''); return m ? (+m[1]) * 60 + (+m[2]) - 555 : 0; };
+const hhmm = x => { const t = x + 555; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+function chartSeries() {
+  const n = idx('NIFTY 50');
+  if (range === '1D') {
+    const raw = (S.intraday?.points || []).map(([t, v]) => ({x: Math.max(0, Math.min(375, toMin(t))), v}));
+    if (raw.length < 2) return null;
+    if (mode === 'candle') { // candles from the samples: 5-min when sampled every minute, 15-min for sparser snapshots
+      const gaps = raw.slice(1).map((p, i) => p.x - raw[i].x).sort((a, b) => a - b);
+      const slot = (gaps[gaps.length >> 1] || 1) <= 2 ? 5 : 15;
+      const b = new Map();
+      for (const p of raw) {
+        const k = Math.min(375 - slot, Math.floor(p.x / slot) * slot), c = b.get(k);
+        if (!c) b.set(k, {x: k, h: p.v, lo: p.v, v: p.v, first: p.v});
+        else { c.h = Math.max(c.h, p.v); c.lo = Math.min(c.lo, p.v); c.v = p.v; }
+      }
+      // each candle opens at the previous candle's close, so sparse samples still form bodies
+      const pts = [...b.values()].sort((a, c) => a.x - c.x).map((c, i, arr) => {
+        const o = i ? arr[i - 1].v : c.first;
+        return {x: c.x, o, h: Math.max(c.h, o), lo: Math.min(c.lo, o), v: c.v, lbl: hhmm(c.x)};
+      });
+      return {kind: 'intraday', candle: true, slot, pts, base: n?.previousClose};
+    }
+    return {kind: 'intraday', pts: raw.map(p => ({...p, lbl: hhmm(p.x)})), base: n?.previousClose};
+  }
+  const take = {'5D': 5, '1M': 22, '6M': 126, '1Y': 250}[range];
+  let rows = (H['NIFTY 50'] || []).map(d => ({d: d[0], v: d[1], o: d[2], h: d[3], lo: d[4]}));
+  const dd = S.intraday?.date, last = rows[rows.length - 1];
+  if (n && dd && (!last || last.d < dd)) rows.push({d: dd, v: n.last, o: n.open, h: n.high, lo: n.low}); // today, live
+  rows = rows.slice(-take);
+  return {kind: 'daily', candle: mode === 'candle', pts: rows.map((r, i) => ({...r, x: i, lbl: r.d})), base: rows[0]?.v};
+}
+function drawChart() {
+  const svg = $('chart'), W = svg.clientWidth || 800, H0 = 260, pad = 46;
+  let s = chartSeries();
+  const note = $('chartNote');
+  note.textContent = '';
+  if (!s && range === '1D') {
+    note.textContent = S.market.open ? 'Building the intraday chart — a new point is added every minute while this dashboard runs.' : 'No intraday points recorded for the last session. Intraday builds while this dashboard runs during market hours (09:15–15:30 IST). Showing 1 month.';
+    const r = range; range = '1M'; s = chartSeries(); range = r;
+    if (s) s.fallback = true;
+  }
+  const n = idx('NIFTY 50');
+  if (n) {
+    let ch = n.change, pc = n.percChange;
+    if ((range !== '1D' || s?.fallback) && s?.pts.length) { const f = s.pts[0].v, l = s.pts[s.pts.length - 1].v; ch = l - f; pc = ch / f * 100; }
+    $('nLast').textContent = fmt(n.last);
+    $('nChg').className = 'chg num ' + cls(ch);
+    $('nChg').textContent = `${sgn(ch)} (${sgn(pc)}%)` + (range !== '1D' ? ` · ${range}` : s?.fallback ? ' · 1M' : '');
+    $('ohlc').innerHTML = `<span>O <b>${fmt(n.open)}</b></span><span>H <b>${fmt(n.high)}</b></span><span>L <b>${fmt(n.low)}</b></span><span>Prev <b>${fmt(n.previousClose)}</b></span>`;
+  }
+  const daily = !(range === '1D' && !s?.fallback);
+  $('rangeLbl').textContent = daily ? (s?.candle ? '· Daily candles' : '· Daily close') : (s?.candle ? '· 5-min candles' : '· Intraday');
+  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; if (!note.textContent) note.textContent = 'Loading history…'; return; }
+  const P = s.pts, C = !!s.candle;
+  const vals = P.flatMap(p => C ? [p.h ?? p.v, p.lo ?? p.v] : [p.v]).concat(s.base != null && s.kind === 'intraday' ? [s.base] : []);
+  let mn = Math.min(...vals), mx = Math.max(...vals); const padv = (mx - mn) * .08 || 10; mn -= padv; mx += padv;
+  const plotW = W - pad;
+  // x: intraday spans 09:15–15:30; daily candles get centred slots, daily line spans edge to edge
+  const X = s.kind === 'intraday' ? (x => (x + (C ? s.slot / 2 : 0)) / 375 * plotW)
+          : C ? (x => (x + .5) / P.length * plotW) : (x => x / Math.max(1, P.length - 1) * plotW);
+  const Y = v => 10 + (mx - v) / (mx - mn) * (H0 - 40);
+  const up = P[P.length - 1].v >= (s.base ?? P[0].v);
+  const col = `var(--${up ? 'up' : 'down'})`;
+  let g = '';
+  for (let k = 0; k < 5; k++) { const p = mn + (mx - mn) * k / 4; g += `<line x1="0" x2="${plotW}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/><text x="${plotW + 6}" y="${Y(p) + 4}" font-size="10" fill="var(--muted)">${fmt(p, 0)}</text>`; }
+  if (s.kind === 'intraday') ['09:15', '10:30', '11:45', '13:00', '14:15', '15:30'].forEach((t, i) => g += `<text x="${Math.min(i * 75 / 375 * plotW, plotW - 28)}" y="${H0 - 6}" font-size="10" fill="var(--muted)">${t}</text>`);
+  else { const step = Math.max(1, Math.ceil(P.length / 6)); P.forEach((p, i) => { if (i % step === 0) g += `<text x="${Math.min(Math.max(0, X(p.x) - (C ? 14 : 0)), plotW - 40)}" y="${H0 - 6}" font-size="10" fill="var(--muted)">${esc(new Date(p.d + 'T00:00:00').toLocaleDateString('en-IN', {day: '2-digit', month: 'short'}))}</text>`; }); }
+  if (s.kind === 'intraday' && s.base != null) g += `<line x1="0" x2="${plotW}" y1="${Y(s.base)}" y2="${Y(s.base)}" stroke="var(--muted)" stroke-dasharray="4 4" opacity=".6"/>`;
+  if (C) {
+    const slotW = s.kind === 'intraday' ? s.slot / 375 * plotW : plotW / P.length;
+    const bw = Math.max(1, Math.min(14, slotW * .65));
+    for (const p of P) {
+      const o = p.o ?? p.v, c = p.v, h = p.h ?? Math.max(o, c), l = p.lo ?? Math.min(o, c);
+      const cc = `var(--${c >= o ? 'up' : 'down'})`, cx = X(p.x).toFixed(1);
+      const top = Y(Math.max(o, c)), bh = Math.max(1, Math.abs(Y(o) - Y(c)));
+      g += `<line x1="${cx}" x2="${cx}" y1="${Y(h)}" y2="${Y(l)}" stroke="${cc}"/>`;
+      g += `<rect x="${(X(p.x) - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${cc}" stroke="${cc}"/>`;
+    }
+  } else {
+    const line = P.map(p => `${X(p.x).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+    const last = P[P.length - 1];
+    g += `<defs><linearGradient id="gr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".25"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>`;
+    g += `<polygon points="${X(P[0].x)},${H0 - 24} ${line} ${X(last.x)},${H0 - 24}" fill="url(#gr)"/>`;
+    g += `<polyline points="${line}" fill="none" stroke="${col}" stroke-width="2"/>`;
+    g += `<circle cx="${X(last.x)}" cy="${Y(last.v)}" r="4" fill="${col}"/>`;
+  }
+  g += `<line id="xh" y1="10" y2="${H0 - 24}" stroke="var(--muted)" opacity="0"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H0}`);
+  svg.innerHTML = g;
+  svg.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), mx0 = (e.clientX - r.left) / r.width * W;
+    let best = P[0]; for (const p of P) if (Math.abs(X(p.x) - mx0) < Math.abs(X(best.x) - mx0)) best = p;
+    const xh = $('xh'); xh.setAttribute('x1', X(best.x)); xh.setAttribute('x2', X(best.x)); xh.setAttribute('opacity', .6);
+    const tip = $('tip'); tip.style.display = 'block';
+    tip.textContent = C ? `${best.lbl} · O ${fmt(best.o ?? best.v)} H ${fmt(best.h ?? best.v)} L ${fmt(best.lo ?? best.v)} C ${fmt(best.v)}` : `${best.lbl} · ${fmt(best.v)}`;
+    tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, X(best.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = '-6px';
+  };
+  svg.onmouseleave = () => { $('tip').style.display = 'none'; const xh = $('xh'); if (xh) xh.setAttribute('opacity', 0); };
+}
+$('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; store.set('nse.chartMode', mode); for (const x of $('modes').children) x.classList.toggle('on', x === b); drawChart(); };
+for (const x of $('modes').children) x.classList.toggle('on', x.dataset.m === mode);
+const ro = new ResizeObserver(() => S && drawChart()); ro.observe($('chart'));
+$('ranges').onclick = e => { const b = e.target.closest('button'); if (!b) return; range = b.dataset.r; for (const x of $('ranges').children) x.classList.toggle('on', x === b); drawChart(); };
+
+// ---------- breadth ----------
+function renderBreadth() {
+  const w = S.wrap, st = w?.stocks;
+  if (st) {
+    const t = st.advanced + st.declined + st.unchanged || 1, r = st.declined ? st.advanced / st.declined : 0;
+    $('adr').textContent = fmt(r); $('adr').className = 'num ' + (r >= 1 ? 'up' : 'down');
+    $('bbar').innerHTML = `<div style="width:${st.advanced / t * 100}%;background:var(--up)"></div><div style="width:${st.unchanged / t * 100}%;background:var(--muted)"></div><div style="width:${st.declined / t * 100}%;background:var(--down)"></div>`;
+    $('blegend').innerHTML = `<span class="up">▲ ${fmt(st.advanced, 0)} Advances</span><span class="muted">${fmt(st.unchanged, 0)} Unch.</span><span class="down">▼ ${fmt(st.declined, 0)} Declines</span>`;
+  }
+  const v = idx('INDIA VIX') || w?.vix;
+  if (v) $('vix').innerHTML = `<span class="${cls(-v.change)}">${fmt(v.last)}</span> <small class="${cls(-v.change)}" style="font-size:11px">${sgn(v.percChange)}%</small>`;
+  const e = w?.equityIndices; if (e) $('idxUD').innerHTML = `<span class="up">${e.rose}</span> <span class="muted">/</span> <span class="down">${e.fell}</span>`;
+  const f = w?.fiftyTwoWeek; if (f) { $('hi52').textContent = f.newHighs; $('lo52').textContent = f.newLows; }
+}
+
+// ---------- movers / heatmap / active ----------
+const moverHead = '<tr><th>Symbol</th><th>LTP</th><th>Chg %</th></tr>';
+const moverRow = s => `<tr><td><span class="sym">${esc(s.symbol)}</span><span class="co">Turnover ${esc(s.turnover || '—')}</span></td><td>${fmt(s.ltp)}</td><td><span class="pill ${cls(s.perChange)}">${sgn(s.perChange)}%</span></td></tr>`;
+function renderMovers() {
+  const m = S.movers?.[movTab];
+  const body = list => list?.length ? moverHead + list.slice(0, 6).map(moverRow).join('') : `<tr><td class="empty" colspan="3">${S.errors.movers ? 'Could not load movers — retrying' : 'Loading…'}</td></tr>`;
+  $('gainers').innerHTML = body(m?.gainers); $('losers').innerHTML = body(m?.losers);
+}
+function renderHeat() {
+  $('heat').innerHTML = SECT.map(([name, label]) => {
+    const i = idx(name); if (!i) return '';
+    const c = i.percChange, a = Math.round(Math.min(1, Math.abs(c) / 2) * 70 + 18);
+    return `<div style="background:color-mix(in srgb, var(--${c >= 0 ? 'up' : 'down'}) ${a}%, var(--panel));color:${a > 50 ? '#fff' : 'var(--text)'}" title="${esc(name)}: ${fmt(i.last)}"><span class="s">${esc(label)}</span><span class="p">${sgn(c)}%</span></div>`;
+  }).join('');
+}
+function renderActive() {
+  const l = S.active?.[actTab] || [];
+  $('active').innerHTML = l.length ? '<tr><th>Symbol</th><th>LTP</th><th>Chg %</th><th>Volume</th><th>Value (₹ Cr)</th><th class="hideS">Day Range</th></tr>' + l.map(s => {
+    const pos = s.high > s.low ? (s.ltp - s.low) / (s.high - s.low) * 100 : 50;
+    return `<tr><td><span class="sym">${esc(s.symbol)}</span></td><td>${fmt(s.ltp)}</td><td><span class="pill ${cls(s.change)}">${sgn(s.change)}%</span></td><td>${compact(s.volume)}</td><td>${fmt(s.value, 0)}</td>
+      <td class="hideS"><div class="range muted">${fmt(s.low)}<i><b style="left:${pos.toFixed(0)}%"></b></i>${fmt(s.high)}</div></td></tr>`;
+  }).join('') : `<tr><td class="empty">${S.errors.equities ? 'Could not load equities — retrying' : 'Scanning all NSE equities… (first load takes ~20s)'}</td></tr>`;
+}
+document.querySelectorAll('.tabs[data-g]').forEach(t => t.onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (t.dataset.g === 'mov') movTab = b.dataset.v; else actTab = b.dataset.v;
+  document.querySelectorAll(`.tabs[data-g="${t.dataset.g}"] button`).forEach(x => x.classList.toggle('on', x.dataset.v === b.dataset.v));
+  t.dataset.g === 'mov' ? renderMovers() : renderActive();
+});
+
+// ---------- watchlist ----------
+function renderWatch() {
+  $('watch').innerHTML = watch.length ? watch.map(sym => {
+    const d = watchData.find(x => x.symbol === sym);
+    if (!d) return `<tr><td><span class="sym">${esc(sym)}</span></td><td></td><td class="muted">loading…</td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
+    if (d.error) return `<tr><td><span class="sym">${esc(sym)}</span></td><td></td><td class="err">not found on NSE</td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
+    const sp = (d.spark || []).concat(d.ltp != null ? [d.ltp] : []);
+    return `<tr><td><span class="sym">${esc(sym)}</span></td><td>${spark(sp, d.change >= 0, 70, 22)}</td><td>${fmt(d.ltp)}<span class="co ${cls(d.change)}">${sgn(d.change)}%</span></td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
+  }).join('') : '<tr><td class="empty">Search a symbol above to add it.</td></tr>';
+}
+$('watch').onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; watch = watch.filter(s => s !== b.dataset.rm); store.set('nse.watch', watch); renderWatch(); };
+async function loadWatch() {
+  if (!watch.length) return renderWatch();
+  if (STATIC) watchData = watch.map(s => { const r = EQ.get(s); return r ? {symbol: s, ltp: r[1], change: r[2], spark: []} : EQ.size ? {symbol: s, error: 'not found'} : {symbol: s}; }).filter(d => 'ltp' in d || d.error);
+  else try { watchData = await (await fetch('/api/quotes?s=' + encodeURIComponent(watch.join(',')))).json(); } catch {}
+  renderWatch();
+}
+
+// search: by symbol or company name; only real NSE symbols are added
+let sTimer, sIdx = -1, sList = [], sQuery = '', msgTimer;
+const sugg = $('sugg'), inp = $('search');
+function showSugg() {
+  sugg.hidden = !sList.length;
+  sugg.innerHTML = sList.map((s, i) => `<button data-s="${esc(s.symbol)}" class="${i === sIdx ? 'on' : ''}"><b>${esc(s.symbol)}</b>${s.name ? ` <span class="muted">· ${esc(s.name)}</span>` : ''}</button>`).join('');
+}
+function say(text, bad) {
+  const m = $('smsg'); m.textContent = text; m.className = 'smsg' + (bad ? ' bad' : ''); m.hidden = false;
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.hidden = true, 4000);
+}
+function flashRow(sym) {
+  const card = $('watch').closest('.card');
+  card.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center'});
+  const btn = $('watch').querySelector(`[data-rm="${CSS.escape(sym)}"]`);
+  const row = btn?.closest('tr'); if (row) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); }
+}
+function addSym(s) {
+  s = String(s).toUpperCase().trim(); if (!s) return;
+  if (watch.includes(s)) say(`${s} is already in your watchlist`);
+  else { watch.unshift(s); store.set('nse.watch', watch); renderWatch(); loadWatch(); say(`Added ${s} to your watchlist`); }
+  inp.value = ''; sList = []; sQuery = ''; showSugg();
+  flashRow(s);
+}
+async function fetchSugg(q) {
+  if (STATIC) { const nse = await shared; sList = nse.rankSearch(q, new Set(EQ.keys()), NAMES, s => EQ.get(s)?.[4] || 0); }
+  else try { sList = await (await fetch('/api/search?q=' + encodeURIComponent(q))).json(); } catch { sList = []; }
+  sQuery = q; sIdx = -1; showSugg();
+}
+inp.oninput = () => { clearTimeout(sTimer); const q = inp.value.trim(); if (!q) { sList = []; sQuery = ''; return showSugg(); }
+  sTimer = setTimeout(() => fetchSugg(q), 200); };
+inp.onkeydown = async e => {
+  if (e.key === 'ArrowDown') { sIdx = Math.min(sList.length - 1, sIdx + 1); showSugg(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { sIdx = Math.max(0, sIdx - 1); showSugg(); e.preventDefault(); }
+  else if (e.key === 'Escape') { sList = []; showSugg(); }
+  else if (e.key === 'Enter') {
+    e.preventDefault();
+    const q = inp.value.trim(); if (!q) return;
+    if (sQuery !== q) { clearTimeout(sTimer); await fetchSugg(q); } // Enter pressed before suggestions arrived
+    const pick = sList[sIdx] || sList[0];
+    if (pick) addSym(pick.symbol);
+    else say(`No NSE stock matches "${q}". Try its symbol, e.g. INFY for Infosys.`, true);
+  }
+};
+sugg.onclick = e => { const b = e.target.closest('[data-s]'); if (b) addSym(b.dataset.s); };
+document.addEventListener('click', e => { if (!e.target.closest('.right')) { sList = []; showSugg(); } });
+
+// ---------- live stream ----------
+function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); }
+if (STATIC) {
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  let gen = 0;
+  const loadStatic = async () => {
+    try {
+      const d = await (await fetch('data.json?t=' + Date.now(), {cache: 'no-store'})).json();
+      const nse = await shared;
+      if (d.generatedAt !== gen) {
+        gen = d.generatedAt; H = d.history || {}; NAMES = d.names || {};
+        EQ = new Map((d.equities || []).map(r => [r[0], r]));
+        S = {...d.state, market: nse.marketStatus(d.state.indicesTs)};
+        lastMsg = d.generatedAt;
+        renderAll(); loadWatch();
+      }
+    } catch { if (!S) { $('statusTxt').textContent = 'Data unavailable — retrying'; $('clock').textContent = 'Could not load the latest snapshot.'; } }
+  };
+  loadStatic();
+  setInterval(loadStatic, 60e3);
+  setInterval(async () => { if (S) { S.market = (await shared).marketStatus(S.indicesTs); renderHeader(); } }, 15e3);
+} else {
+  const es = new EventSource('/events');
+  es.addEventListener('history', e => { H = JSON.parse(e.data).history || {}; if (S) { renderTickers(); drawChart(); } });
+  es.addEventListener('state', e => { S = JSON.parse(e.data); lastMsg = Date.now(); renderAll(); });
+  es.onerror = () => { $('statusTxt').textContent = 'Reconnecting…'; $('status').classList.remove('open'); };
+  setInterval(loadWatch, 60e3);
+}
+setInterval(() => S && renderHeader(), 1000);
+renderTickers(); renderWatch(); if (!STATIC) loadWatch();
+}
+</script>
+<script type="module">
+import * as nse from './shared.js';
+window.NSE = nse;
+dispatchEvent(new Event('nse-shared'));
+</script>
+</body>
+</html>

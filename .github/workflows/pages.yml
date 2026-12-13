@@ -1,0 +1,45 @@
+# Takes an NSE data snapshot and publishes the dashboard to GitHub Pages.
+# Runs every 5 minutes during NSE market hours (GitHub may delay scheduled runs by several minutes),
+# once after the close, and on every push to main.
+name: Update dashboard
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 3-10 * * 1-5'   # 08:30–16:25 IST, Mon–Fri
+    - cron: '30 12 * * 1-5'      # 18:00 IST: final close + updated daily history
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Build snapshot
+        run: node scripts/build-site.js
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
