@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NSE Pulse — Live Market Dashboard</title>
 <style>
-  :root{--sig:#f59e0b;
+  :root{--sig:#f59e0b;--bb:#a78bfa;
     --bg:#0b0f17; --panel:#121826; --panel2:#171f30; --line:#222c40; --text:#e6ebf5; --muted:#8a95ab;
     --up:#22c55e; --down:#ef4444; --accent:#3b82f6; --upbg:rgba(34,197,94,.12); --downbg:rgba(239,68,68,.12);
   }
@@ -69,6 +69,11 @@
   .rsiHead b{font-size:14px}
   .rsiHint{margin-left:auto;font-size:11px}
   #macd{display:block;width:100%;height:100px}
+  .chartHead .tabs{flex-shrink:0}
+  @media (max-width:720px){.chartHead{flex-wrap:wrap;row-gap:8px}.chartHead #rangeLbl{flex-basis:50%}}
+  .bbInfo{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12px;color:var(--muted);margin:2px 0 4px}
+  .bbInfo b{color:var(--text);font-weight:600}
+  .bbInfo .bbKey{display:inline-block;width:14px;height:8px;border:1px dashed var(--bb);background:color-mix(in srgb,var(--bb) 14%,transparent);border-radius:2px;vertical-align:middle;margin-right:4px}
   .macdKey{display:inline-flex;align-items:center;gap:4px}
   .macdKey i{display:inline-block;width:12px;height:2px;border-radius:1px}
   .tk .r{font-size:11px;color:var(--muted);margin-top:2px}
@@ -154,15 +159,15 @@
 
 <main>
   <div class="card span2">
-    <h3>NIFTY 50 <span id="rangeLbl" class="muted" style="font-weight:400;margin-right:auto">· Intraday</span>
-      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button><button id="macdBtn" title="Show or hide MACD (12, 26, 9)" aria-label="Toggle MACD indicator">MACD</button></div>
+    <h3 class="chartHead">NIFTY 50 <span id="rangeLbl" class="muted" style="font-weight:400;margin-right:auto">· Intraday</span>
+      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button><button id="macdBtn" title="Show or hide MACD (12, 26, 9)" aria-label="Toggle MACD indicator">MACD</button><button id="bbBtn" title="Show or hide Bollinger Bands (20, 2)" aria-label="Toggle Bollinger Bands">BB</button></div>
       <div class="tabs" id="modes" style="margin-right:8px"><button data-m="line" class="on" title="Line chart">Line</button><button data-m="candle" title="Candlestick chart">Candles</button></div>
       <div class="tabs" id="ranges"><button data-r="1D" class="on">1D</button><button data-r="5D">5D</button><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y">1Y</button></div></h3>
     <div class="chartHead">
       <span class="big num" id="nLast">—</span><span class="chg num" id="nChg"></span>
       <div class="ohlc num" id="ohlc"></div>
     </div>
-    <div class="note" id="chartNote"></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
+    <div class="note" id="chartNote"></div><div class="bbInfo num" id="bbInfo" hidden></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
     <div id="rsiBox" hidden><div class="rsiHead"><span>RSI (14)</span><b id="rsiVal" class="num">—</b><span id="rsiZone" class="muted"></span><span class="muted rsiHint">above 70 overbought · below 30 oversold</span></div><svg id="rsi"></svg></div>
     <div id="macdBox" hidden><div class="rsiHead"><span>MACD (12, 26, 9)</span><b id="macdVal" class="num">—</b><span id="macdState" class="muted"></span><span class="muted rsiHint"><span class="macdKey"><i style="background:var(--accent)"></i>MACD</span> · <span class="macdKey"><i style="background:var(--sig)"></i>Signal</span> · bars = MACD − signal</span></div><svg id="macd"></svg></div>
   </div>
@@ -317,9 +322,21 @@ function macd(vals) {
   const sg = ema(m, 9);
   return m.map((v, i) => ({m: v, s: sg[i], h: v != null && sg[i] != null ? v - sg[i] : null}));
 }
-const withRsi = pts => { const v = pts.map(p => p.v), r = rsi(v), md = macd(v); return pts.map((p, i) => ({...p, r: r[i], m: md[i].m, ms: md[i].s, mh: md[i].h})); };
+// Bollinger Bands (20, 2): 20-period simple average ± 2 population standard deviations
+function bollinger(vals, n = 20, k = 2) {
+  return vals.map((_, i) => {
+    if (i < n - 1) return null;
+    const w = vals.slice(i - n + 1, i + 1), m = w.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(w.reduce((a, b) => a + (b - m) ** 2, 0) / n);
+    return {u: m + k * sd, mid: m, l: m - k * sd};
+  });
+}
+const withRsi = pts => {
+  const v = pts.map(p => p.v), r = rsi(v), md = macd(v), bb = bollinger(v);
+  return pts.map((p, i) => ({...p, r: r[i], m: md[i].m, ms: md[i].s, mh: md[i].h, bu: bb[i]?.u, bm: bb[i]?.mid, bl: bb[i]?.l}));
+};
 const rsiZone = r => r == null ? '' : r >= 70 ? 'Overbought' : r <= 30 ? 'Oversold' : 'Neutral';
-let showRsi = store.get('nse.rsi', true), showMacd = store.get('nse.macd', true);
+let showRsi = store.get('nse.rsi', true), showMacd = store.get('nse.macd', true), showBB = store.get('nse.bb', true);
 const hhmm = x => { const t = x + 555; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 function chartSeries() {
   const n = idx('NIFTY 50');
@@ -348,7 +365,7 @@ function chartSeries() {
   let rows = (H['NIFTY 50'] || []).map(d => ({d: d[0], v: d[1], o: d[2], h: d[3], lo: d[4]}));
   const dd = S.intraday?.date, last = rows[rows.length - 1];
   if (n && dd && (!last || last.d < dd)) rows.push({d: dd, v: n.last, o: n.open, h: n.high, lo: n.low}); // today, live
-  rows = withRsi(rows).slice(-take); // RSI and MACD from the full year, so short ranges still have values
+  rows = withRsi(rows).slice(-take); // RSI, MACD and Bollinger from the full year, so short ranges still have values
   return {kind: 'daily', candle: mode === 'candle', pts: rows.map((r, i) => ({...r, x: i, lbl: r.d})), base: rows[0]?.v};
 }
 function drawChart() {
@@ -372,9 +389,10 @@ function drawChart() {
   }
   const daily = !(range === '1D' && !s?.fallback);
   $('rangeLbl').textContent = daily ? (s?.candle ? '· Daily candles' : '· Daily close') : (s?.candle ? '· 5-min candles' : '· Intraday');
-  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; $('macdBox').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
+  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; $('macdBox').hidden = true; $('bbInfo').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
   const P = s.pts, C = !!s.candle;
-  const vals = P.flatMap(p => C ? [p.h ?? p.v, p.lo ?? p.v] : [p.v]).concat(s.base != null && s.kind === 'intraday' ? [s.base] : []);
+  const vals = P.flatMap(p => C ? [p.h ?? p.v, p.lo ?? p.v] : [p.v]).concat(s.base != null && s.kind === 'intraday' ? [s.base] : [])
+    .concat(showBB ? P.flatMap(p => p.bu != null ? [p.bu, p.bl] : []) : []);
   let mn = Math.min(...vals), mx = Math.max(...vals); const padv = (mx - mn) * .08 || 10; mn -= padv; mx += padv;
   const plotW = W - pad;
   // x: intraday spans 09:15–15:30; daily candles get centred slots, daily line spans edge to edge
@@ -388,6 +406,26 @@ function drawChart() {
   if (s.kind === 'intraday') ['09:15', '10:30', '11:45', '13:00', '14:15', '15:30'].forEach((t, i) => g += `<text x="${Math.min(i * 75 / 375 * plotW, plotW - 28)}" y="${H0 - 6}" font-size="10" fill="var(--muted)">${t}</text>`);
   else { const step = Math.max(1, Math.ceil(P.length / 6)); P.forEach((p, i) => { if (i % step === 0) g += `<text x="${Math.min(Math.max(0, X(p.x) - (C ? 14 : 0)), plotW - 40)}" y="${H0 - 6}" font-size="10" fill="var(--muted)">${esc(new Date(p.d + 'T00:00:00').toLocaleDateString('en-IN', {day: '2-digit', month: 'short'}))}</text>`; }); }
   if (s.kind === 'intraday' && s.base != null) g += `<line x1="0" x2="${plotW}" y1="${Y(s.base)}" y2="${Y(s.base)}" stroke="var(--muted)" stroke-dasharray="4 4" opacity=".6"/>`;
+  if (showBB) {
+    const bp = P.filter(p => p.bu != null);
+    if (bp.length > 1) {
+      const pt = (p, k) => `${X(p.x).toFixed(1)},${Y(p[k]).toFixed(1)}`;
+      g += `<polygon points="${bp.map(p => pt(p, 'bu')).join(' ')} ${[...bp].reverse().map(p => pt(p, 'bl')).join(' ')}" fill="var(--bb)" opacity=".09"/>`;
+      for (const k of ['bu', 'bl']) g += `<polyline points="${bp.map(p => pt(p, k)).join(' ')}" fill="none" stroke="var(--bb)" stroke-width="1.1" opacity=".85"/>`;
+      g += `<polyline points="${bp.map(p => pt(p, 'bm')).join(' ')}" fill="none" stroke="var(--bb)" stroke-width="1" stroke-dasharray="4 3" opacity=".8"/>`;
+    }
+  }
+  const info = $('bbInfo');
+  info.hidden = !showBB;
+  if (showBB) {
+    const lb = [...P].reverse().find(p => p.bu != null);
+    if (lb) {
+      const pb = (lb.v - lb.bl) / (lb.bu - lb.bl), bw = (lb.bu - lb.bl) / lb.bm * 100;
+      const where = pb > 1 ? '<span class="down">above the upper band — stretched</span>' : pb < 0 ? '<span class="up">below the lower band — stretched</span>'
+        : pb >= .8 ? 'near the upper band' : pb <= .2 ? 'near the lower band' : 'inside the bands';
+      info.innerHTML = `<span><i class="bbKey"></i>Bollinger (20, 2)</span><span>Upper <b>${fmt(lb.bu)}</b></span><span>Middle <b>${fmt(lb.bm)}</b></span><span>Lower <b>${fmt(lb.bl)}</b></span><span>%B <b>${fmt(pb * 100, 0)}</b> · ${where}</span><span>Width <b>${fmt(bw, 1)}%</b></span>`;
+    } else info.innerHTML = '<span><i class="bbKey"></i>Bollinger (20, 2) needs at least 20 data points</span>';
+  }
   if (C) {
     const slotW = s.kind === 'intraday' ? s.slot / 375 * plotW : plotW / P.length;
     const bw = Math.max(1, Math.min(14, slotW * .65));
@@ -466,12 +504,15 @@ function drawChart() {
     const tip = $('tip'); tip.style.display = 'block';
     tip.textContent = (C ? `${best.lbl} · O ${fmt(best.o ?? best.v)} H ${fmt(best.h ?? best.v)} L ${fmt(best.lo ?? best.v)} C ${fmt(best.v)}` : `${best.lbl} · ${fmt(best.v)}`)
       + (showRsi && best.r != null ? ` · RSI ${fmt(best.r, 1)}` : '')
-      + (showMacd && best.ms != null ? ` · MACD ${fmt(best.m)} / ${fmt(best.ms)}` : '');
+      + (showMacd && best.ms != null ? ` · MACD ${fmt(best.m)} / ${fmt(best.ms)}` : '')
+      + (showBB && best.bu != null ? ` · BB ${fmt(best.bu, 0)} / ${fmt(best.bl, 0)}` : '');
     tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, X(best.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = '-6px';
   };
   svg.onmouseleave = () => { $('tip').style.display = 'none'; for (const id of ['xh', 'rxh', 'mxh']) $(id)?.setAttribute('opacity', 0); };
 }
 $('rsiBtn').classList.toggle('on', showRsi);
+$('bbBtn').classList.toggle('on', showBB);
+$('bbBtn').onclick = () => { showBB = !showBB; store.set('nse.bb', showBB); $('bbBtn').classList.toggle('on', showBB); drawChart(); };
 $('macdBtn').classList.toggle('on', showMacd);
 $('macdBtn').onclick = () => { showMacd = !showMacd; store.set('nse.macd', showMacd); $('macdBtn').classList.toggle('on', showMacd); drawChart(); };
 $('rsiBtn').onclick = () => { showRsi = !showRsi; store.set('nse.rsi', showRsi); $('rsiBtn').classList.toggle('on', showRsi); drawChart(); };
