@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NSE Pulse — Live Market Dashboard</title>
 <style>
-  :root{--sig:#f59e0b;--bb:#a78bfa;--vavg:#38bdf8;--e20:#f472b6;--e50:#facc15;--e200:#22d3ee;
+  :root{--sig:#f59e0b;--bb:#a78bfa;--vavg:#38bdf8;--e20:#f472b6;--e50:#facc15;--e200:#22d3ee;--vwap:#fb923c;
     --bg:#0b0f17; --panel:#121826; --panel2:#171f30; --line:#222c40; --text:#e6ebf5; --muted:#8a95ab;
     --up:#22c55e; --down:#ef4444; --accent:#3b82f6; --upbg:rgba(34,197,94,.12); --downbg:rgba(239,68,68,.12);
   }
@@ -163,14 +163,14 @@
 <main>
   <div class="card span2">
     <h3 class="chartHead">NIFTY 50 <span id="rangeLbl" class="muted" style="font-weight:400;margin-right:auto">· Intraday</span>
-      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button><button id="macdBtn" title="Show or hide MACD (12, 26, 9)" aria-label="Toggle MACD indicator">MACD</button><button id="emaBtn" title="Show or hide EMA 20 / 50 / 200" aria-label="Toggle EMA lines">EMA</button><button id="bbBtn" title="Show or hide Bollinger Bands (20, 2)" aria-label="Toggle Bollinger Bands">BB</button><button id="liqBtn" title="Show or hide liquidity sweeps" aria-label="Toggle liquidity sweeps">LIQ</button><button id="volBtn" title="Show or hide daily volume" aria-label="Toggle volume indicator">VOL</button></div>
+      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button><button id="macdBtn" title="Show or hide MACD (12, 26, 9)" aria-label="Toggle MACD indicator">MACD</button><button id="emaBtn" title="Show or hide EMA 20 / 50 / 200" aria-label="Toggle EMA lines">EMA</button><button id="vwapBtn" title="Show or hide VWAP anchored to the start of the range" aria-label="Toggle VWAP">VWAP</button><button id="bbBtn" title="Show or hide Bollinger Bands (20, 2)" aria-label="Toggle Bollinger Bands">BB</button><button id="liqBtn" title="Show or hide liquidity sweeps" aria-label="Toggle liquidity sweeps">LIQ</button><button id="volBtn" title="Show or hide daily volume" aria-label="Toggle volume indicator">VOL</button></div>
       <div class="tabs" id="modes" style="margin-right:8px"><button data-m="line" class="on" title="Line chart">Line</button><button data-m="candle" title="Candlestick chart">Candles</button></div>
       <div class="tabs" id="ranges"><button data-r="1D" class="on">1D</button><button data-r="5D">5D</button><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y">1Y</button></div></h3>
     <div class="chartHead">
       <span class="big num" id="nLast">—</span><span class="chg num" id="nChg"></span>
       <div class="ohlc num" id="ohlc"></div>
     </div>
-    <div class="note" id="chartNote"></div><div class="bbInfo num" id="emaInfo" hidden></div><div class="bbInfo num" id="bbInfo" hidden></div><div class="bbInfo num" id="liqInfo" hidden></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
+    <div class="note" id="chartNote"></div><div class="bbInfo num" id="emaInfo" hidden></div><div class="bbInfo num" id="vwapInfo" hidden></div><div class="bbInfo num" id="bbInfo" hidden></div><div class="bbInfo num" id="liqInfo" hidden></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
     <div id="rsiBox" hidden><div class="rsiHead"><span>RSI (14)</span><b id="rsiVal" class="num">—</b><span id="rsiZone" class="muted"></span><span class="muted rsiHint">above 70 overbought · below 30 oversold</span></div><svg id="rsi"></svg></div>
     <div id="volBox" hidden><div class="rsiHead"><span>Volume</span><b id="volVal" class="num">—</b><span id="volState" class="muted"></span><span class="muted rsiHint"><span class="macdKey"><i style="background:var(--vavg)"></i>20-day average</span> · bar colour = day up / down</span></div><svg id="vol"></svg></div>
     <div id="macdBox" hidden><div class="rsiHead"><span>MACD (12, 26, 9)</span><b id="macdVal" class="num">—</b><span id="macdState" class="muted"></span><span class="muted rsiHint"><span class="macdKey"><i style="background:var(--accent)"></i>MACD</span> · <span class="macdKey"><i style="background:var(--sig)"></i>Signal</span> · bars = MACD − signal</span></div><svg id="macd"></svg></div>
@@ -369,7 +369,7 @@ const withRsi = pts => {
   return pts.map((p, i) => ({...p, e20: e20[i], e50: e50[i], e200: e200[i], r: r[i], m: md[i].m, ms: md[i].s, mh: md[i].h, bu: bb[i]?.u, bm: bb[i]?.mid, bl: bb[i]?.l, va: va[i], pv: i ? pts[i - 1].v : null, sw: sw[i]}));
 };
 const rsiZone = r => r == null ? '' : r >= 70 ? 'Overbought' : r <= 30 ? 'Oversold' : 'Neutral';
-let showRsi = store.get('nse.rsi', true), showMacd = store.get('nse.macd', true), showBB = store.get('nse.bb', true), showVol = store.get('nse.vol', true), showEma = store.get('nse.ema', true), showLiq = store.get('nse.liq', true);
+let showRsi = store.get('nse.rsi', true), showMacd = store.get('nse.macd', true), showBB = store.get('nse.bb', true), showVol = store.get('nse.vol', true), showEma = store.get('nse.ema', true), showLiq = store.get('nse.liq', true), showVwap = store.get('nse.vwap', true);
 const crs = n => n == null ? '—' : n >= 1e7 ? fmt(n / 1e7) + ' Cr' : n >= 1e5 ? fmt(n / 1e5) + ' L' : fmt(n, 0); // shares in crore / lakh
 const hhmm = x => { const t = x + 555; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 function chartSeries() {
@@ -423,11 +423,16 @@ function drawChart() {
   }
   const daily = !(range === '1D' && !s?.fallback);
   $('rangeLbl').textContent = daily ? (s?.candle ? '· Daily candles' : '· Daily close') : (s?.candle ? '· 5-min candles' : '· Intraday');
-  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; $('macdBox').hidden = true; $('bbInfo').hidden = true; $('volBox').hidden = true; $('emaInfo').hidden = true; $('liqInfo').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
+  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; $('macdBox').hidden = true; $('bbInfo').hidden = true; $('volBox').hidden = true; $('emaInfo').hidden = true; $('liqInfo').hidden = true; $('vwapInfo').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
   const P = s.pts, C = !!s.candle;
+  // VWAP anchored to the first bar in view: Σ(typical price × volume) / Σ volume, typical = (H + L + C) / 3.
+  // NSE gives index volume per day only, so this needs daily bars; days without volume (today, live) are skipped.
+  let cpv = 0, cv = 0;
+  for (const p of P) { p.vw = null; if (p.vol > 0) { cpv += ((p.h ?? p.v) + (p.lo ?? p.v) + p.v) / 3 * p.vol; cv += p.vol; p.vw = cpv / cv; } }
   const vals = P.flatMap(p => C ? [p.h ?? p.v, p.lo ?? p.v] : [p.v]).concat(s.base != null && s.kind === 'intraday' ? [s.base] : [])
     .concat(showBB ? P.flatMap(p => p.bu != null ? [p.bu, p.bl] : []) : [])
-    .concat(showEma ? P.flatMap(p => [p.e20, p.e50, p.e200].filter(x => x != null)) : []);
+    .concat(showEma ? P.flatMap(p => [p.e20, p.e50, p.e200].filter(x => x != null)) : [])
+    .concat(showVwap ? P.flatMap(p => p.vw != null ? [p.vw] : []) : []);
   let mn = Math.min(...vals), mx = Math.max(...vals); const padv = (mx - mn) * .08 || 10; mn -= padv; mx += padv;
   const plotW = W - pad;
   // x: intraday spans 09:15–15:30; daily candles get centred slots, daily line spans edge to edge
@@ -454,6 +459,23 @@ function drawChart() {
   if (showEma) for (const [k, , c] of EMAS) {
     const pl = P.filter(p => p[k] != null).map(p => `${X(p.x).toFixed(1)},${Y(p[k]).toFixed(1)}`).join(' ');
     if (pl) g += `<polyline points="${pl}" fill="none" stroke="var(${c})" stroke-width="1.3" opacity=".9"/>`;
+  }
+  if (showVwap) {
+    const pl = P.filter(p => p.vw != null).map(p => `${X(p.x).toFixed(1)},${Y(p.vw).toFixed(1)}`).join(' ');
+    if (pl) g += `<polyline points="${pl}" fill="none" stroke="var(--vwap)" stroke-width="1.8" stroke-dasharray="8 3 2 3"/>`;
+  }
+  const vinfo = $('vwapInfo');
+  vinfo.hidden = !showVwap;
+  if (showVwap) {
+    const lw = [...P].reverse().find(p => p.vw != null), lp = P[P.length - 1];
+    const dt = d => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short'});
+    if (s.kind !== 'daily' || !lw) vinfo.innerHTML = `<span><i class="ln" style="background:var(--vwap)"></i>VWAP — ${s.kind !== 'daily' ? 'NSE publishes NIFTY volume per day only, so VWAP needs 5D or longer' : 'no volume data yet'}</span>`;
+    else {
+      const gap = (lp.v / lw.vw - 1) * 100;
+      vinfo.innerHTML = `<span><i class="ln" style="background:var(--vwap)"></i>VWAP since ${dt(P[0].d)} <b>${fmt(lw.vw)}</b></span>`
+        + `<span>NIFTY <b class="${cls(gap)}">${sgn(gap)}%</b> ${gap >= 0 ? 'above' : 'below'} it — ${gap >= 0 ? 'buyers in this range are on average in profit' : 'buyers in this range are on average under water'}</span>`
+        + (lw !== lp ? `<span>through ${dt(lw.d)} (today's volume comes after the close)</span>` : '');
+    }
   }
   const einfo = $('emaInfo');
   einfo.hidden = !showEma;
@@ -604,6 +626,7 @@ function drawChart() {
       + (showMacd && best.ms != null ? ` · MACD ${fmt(best.m)} / ${fmt(best.ms)}` : '')
       + (showBB && best.bu != null ? ` · BB ${fmt(best.bu, 0)} / ${fmt(best.bl, 0)}` : '')
       + (showVol && best.vol != null ? ` · Vol ${crs(best.vol)}` : '')
+      + (showVwap && best.vw != null ? ` · VWAP ${fmt(best.vw, 0)}` : '')
       + (showEma && best.e20 != null ? ` · EMA20 ${fmt(best.e20, 0)}` + (best.e50 != null ? ` / 50 ${fmt(best.e50, 0)}` : '') + (best.e200 != null ? ` / 200 ${fmt(best.e200, 0)}` : '') : '')
       + (showLiq && best.sw ? ` · ${best.sw.t === 'bear' ? 'Buy-side' : 'Sell-side'} sweep of ${fmt(best.sw.lvl)}` : '');
     tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, X(best.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = '-6px';
@@ -611,7 +634,7 @@ function drawChart() {
   svg.onmouseleave = () => { $('tip').style.display = 'none'; for (const id of ['xh', 'rxh', 'mxh', 'vxh']) $(id)?.setAttribute('opacity', 0); };
 }
 $('rsiBtn').classList.toggle('on', showRsi);
-for (const [id, key, get, set] of [['emaBtn', 'nse.ema', () => showEma, v => showEma = v], ['liqBtn', 'nse.liq', () => showLiq, v => showLiq = v]]) {
+for (const [id, key, get, set] of [['emaBtn', 'nse.ema', () => showEma, v => showEma = v], ['liqBtn', 'nse.liq', () => showLiq, v => showLiq = v], ['vwapBtn', 'nse.vwap', () => showVwap, v => showVwap = v]]) {
   $(id).classList.toggle('on', get());
   $(id).onclick = () => { set(!get()); store.set(key, get()); $(id).classList.toggle('on', get()); drawChart(); };
 }
