@@ -44,8 +44,7 @@
   tr.flash td{animation:flash 2s ease-out}
   @media (prefers-reduced-motion:reduce){tr.flash td{animation:none;background:var(--upbg)}}
   .theme{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
-  .tickers{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;padding:16px 24px 0}
-  @media (min-width:1201px) and (max-width:1599px){.tk svg{display:none}}
+  .tickers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding:16px 24px 0}
   .tk .g{font-size:11px;margin-top:3px;color:var(--muted)}
   .tk .g b{font-weight:600}
   .tk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
@@ -149,7 +148,8 @@
   .err{color:var(--down);font-size:11px}
   .foot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;color:var(--muted);font-size:11px;padding-top:2px}
   .skel{color:transparent;background:var(--panel2);border-radius:4px}
-  @media (max-width:1200px){.tickers{grid-template-columns:repeat(4,minmax(0,1fr))} main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .span2{grid-column:1/-1}}
+  @media (max-width:1000px){.tk svg{display:none}}
+  @media (max-width:1200px){.tickers{grid-template-columns:repeat(5,minmax(0,1fr))} main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .span2{grid-column:1/-1}}
   @media (max-width:720px){.tickers{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 12px 0} main{grid-template-columns:minmax(0,1fr);padding:12px} header{padding:12px} .right{margin-left:0;width:100%} .search{flex:1;width:auto} .tk svg{display:none} .hideS{display:none}}
 </style>
 </head>
@@ -229,11 +229,15 @@
     <h3>NIFTY 500 · Golden Crossover <small id="gxSub">50-day average crossing above the 200-day</small></h3>
     <div id="gxBody"><div class="empty">Loading golden crossovers…</div></div>
   </div>
+  <div class="card gx" style="grid-column:1/-1">
+    <h3>NIFTY 500 · Death Cross <small id="dxSub">50-day average crossing below the 200-day</small></h3>
+    <div id="dxBody"><div class="empty">Loading death crosses…</div></div>
+  </div>
   <div class="card fpi" style="grid-column:1/-1">
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
     <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones and Nasdaq from Yahoo Finance (unofficial)</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -300,7 +304,18 @@ function renderTickers() {
     const u = i.change >= 0;
     return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v num">${fmt(i.last)}</div>
       <div class="c num ${cls(i.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(i.change))} (${sgn(i.percChange)}%)</div>${tileRsi(name)}</div>${spark(closes(name, 22), u)}</div>`;
-  }).join('') + giftTile();
+  }).join('') + giftTile() + [['DOW JONES', 'Dow Jones Industrial Average'], ['NASDAQ', 'Nasdaq Composite']].map(worldTile).join('');
+}
+// US indices (Yahoo Finance): the session is US time, so a late-evening IST tile shows the US market live
+function worldTile([name, full]) {
+  const w = (S?.world || []).find(x => x.indexName === name);
+  if (!w) return `<div class="tk"><div><div class="n">${esc(name)}</div><div class="v ${S?.errors?.world ? '' : 'skel'}">${S?.errors?.world ? '—' : '00,000.00'}</div><div class="c ${S?.errors?.world ? 'muted' : 'skel'}">${S?.errors?.world ? 'unavailable' : 'loading'}</div></div></div>`;
+  const u = w.change >= 0;
+  const h = (H[name] || []).slice(-22).map(b => b[1]);
+  if (w.session && H[name]?.at(-1)?.[0] !== w.session) h.push(w.last);
+  const r = rsi((H[name] || []).slice(-120).map(b => b[1])).pop();
+  return `<div class="tk" title="${esc(full)} · as of ${esc(w.timeVal || '')} IST · Yahoo Finance (unofficial)"><div><div class="n">${esc(name)}</div><div class="v num">${fmt(w.last)}</div>
+    <div class="c num ${cls(w.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(w.change))} (${sgn(w.percChange)}%)</div>${r == null ? '' : `<div class="r num">RSI ${fmt(r, 0)} · ${rsiZone(r)}</div>`}</div>${spark(h, u)}</div>`;
 }
 // GIFT Nifty (NSE IX near-month NIFTY future): premium to NIFTY 50 live, or the gap it implies while NSE is closed
 function giftTile() {
@@ -798,25 +813,31 @@ function renderRsi500() {
 }
 
 // ---------- NIFTY 500 golden crossovers ----------
-function renderCross() {
-  const g = S.cross500;
-  if (!g?.count) { $('gxBody').innerHTML = `<div class="empty">${S.errors?.cross500 ? 'Could not load price history — retrying' : 'Building one year of daily history for NIFTY 500… (fills in over the next few updates)'}</div>`; return; }
+function renderCross() { crossCard('gx', true); crossCard('dx', false); }
+// golden (50-day crossing above the 200-day) or death cross (crossing below) card: same layout, mirrored wording and colours
+function crossCard(id, golden) {
+  const g = S.cross500, word = golden ? 'golden crossover' : 'death cross';
+  if (!g?.count) { $(id + 'Body').innerHTML = `<div class="empty">${S.errors?.cross500 ? 'Could not load price history — retrying' : 'Building one year of daily history for NIFTY 500… (fills in over the next few updates)'}</div>`; return; }
+  const list = (golden ? g.top : g.deathTop) || [], c = golden ? 'up' : 'down';
   const dt = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short'}) : '';
-  $('gxSub').textContent = `50-day average crossing above the 200-day · last ${g.window} sessions · ${g.count} stocks with a year of history`;
-  const rows = g.top.map((s, i) => `<tr>
+  $(id + 'Sub').textContent = `50-day average crossing ${golden ? 'above' : 'below'} the 200-day · last ${g.window} sessions · ${g.count} stocks with a year of history`;
+  const rows = list.map((s, i) => `<tr>
       <td class="muted" style="text-align:left;width:22px">${i + 1}</td>
       <td style="text-align:left"><span class="sym">${esc(s.symbol)}</span><span class="co" title="${esc(s.name)} · ${esc(s.industry)}">${esc(s.name)} · ${esc(s.industry)}</span></td>
-      <td style="text-align:left">${s.ago === 0 ? '<b class="up">Today</b>' : `${dt(s.date)}`}<span class="when">${s.ago === 0 ? (S.market?.open ? 'provisional, at live price' : 'latest session') : `${s.ago} session${s.ago > 1 ? 's' : ''} ago`}</span></td>
+      <td style="text-align:left">${s.ago === 0 ? `<b class="${c}">Today</b>` : `${dt(s.date)}`}<span class="when">${s.ago === 0 ? (S.market?.open ? 'provisional, at live price' : 'latest session') : `${s.ago} session${s.ago > 1 ? 's' : ''} ago`}</span></td>
       <td>${fmt(s.ltp)}</td>
       <td>${s.change == null ? '—' : `<span class="pill ${cls(s.change)}">${sgn(s.change)}%</span>`}</td>
       <td>${fmt(s.sma50)}</td><td>${fmt(s.sma200)}</td>
-      <td class="up">+${fmt(s.gap)}%</td>
+      <td class="${c}">${sgn(s.gap)}%</td>
       <td class="${cls(s.vs50)}">${sgn(s.vs50)}%</td></tr>`).join('');
-  $('gxBody').innerHTML = `
-    <div class="gxSum num"><span><b>${g.recent}</b> golden crosses in the last ${g.window} sessions</span><span><b>${g.death}</b> death crosses (50-day falling below the 200-day)</span><span><b>${g.above}</b> of ${g.count} trade with the 50-day above the 200-day</span></div>
-    ${g.top.length ? `<div class="gxWrap"><table class="num"><tr><th>#</th><th style="text-align:left">Stock</th><th style="text-align:left">Crossed</th><th>LTP</th><th>Chg %</th><th>50-day avg</th><th>200-day avg</th><th>Gap</th><th>Price vs 50-day</th></tr>${rows}</table></div>`
-      : '<div class="empty">No NIFTY 500 stock has had a golden crossover in this window.</div>'}
-    <div class="muted" style="font-size:11px;margin-top:8px">Top 5, most recent crossover first. Gap is how far the 50-day average now sits above the 200-day. Prices are adjusted for splits and bonuses. A technical signal only — not a recommendation.</div>`;
+  const sum = golden
+    ? `<span><b>${g.recent}</b> golden crosses in the last ${g.window} sessions</span><span><b>${g.death}</b> death crosses</span><span><b>${g.above}</b> of ${g.count} trade with the 50-day above the 200-day</span>`
+    : `<span><b>${g.death}</b> death crosses in the last ${g.window} sessions</span><span><b>${g.recent}</b> golden crosses</span><span><b>${g.count - g.above}</b> of ${g.count} trade with the 50-day below the 200-day</span>`;
+  $(id + 'Body').innerHTML = `
+    <div class="gxSum num">${sum}</div>
+    ${list.length ? `<div class="gxWrap"><table class="num"><tr><th>#</th><th style="text-align:left">Stock</th><th style="text-align:left">Crossed</th><th>LTP</th><th>Chg %</th><th>50-day avg</th><th>200-day avg</th><th>Gap</th><th>Price vs 50-day</th></tr>${rows}</table></div>`
+      : `<div class="empty">No NIFTY 500 stock has had a ${word} in this window.</div>`}
+    <div class="muted" style="font-size:11px;margin-top:8px">Top 5, most recent ${word} first. Gap is how far the 50-day average now sits ${golden ? 'above' : 'below'} the 200-day. Prices are adjusted for splits and bonuses. A technical signal only — not a recommendation.</div>`;
 }
 
 // ---------- FPI flows (NSDL) ----------
@@ -944,7 +965,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
 })();
 function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones and Nasdaq from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {

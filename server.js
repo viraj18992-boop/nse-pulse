@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NAMES } from './names.js';
-import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, avgVolume, addIntradayPoint } from './lib/nse.js';
+import { LIVE, call, fetchSensex, fetchWorld, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, avgVolume, addIntradayPoint } from './lib/nse.js';
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
 import { fetchGift, addGiftPoint } from './lib/gift.js';
@@ -21,7 +21,7 @@ const state = {
   indices: [], indicesTs: null, wrap: null,
   movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
   history: {}, intraday: { date: null, points: [] },
-  fpi: { latest: null, days: [] }, gift: { latest: null, points: [] }, rsi500: null, cross500: null,
+  fpi: { latest: null, days: [] }, gift: { latest: null, points: [] }, world: [], rsi500: null, cross500: null,
   errors: {}, updated: {},
 };
 const equities = new Map(); // symbol -> stock (from the A–Z sweep)
@@ -68,6 +68,14 @@ async function pollIndices() {
     const d = nseDate(r.ts);
     if (d && state.intraday.date !== d) await loadIntraday(d);
     if (status().open && addIntradayPoint(state.intraday.points, r.nifty, r.ts)) await saveIntraday();
+  });
+  push();
+}
+async function pollWorld() {
+  await job('world', async () => {
+    const w = await fetchWorld();
+    state.world = w.map(x => x.index);
+    for (const x of w) state.history[x.index.indexName] = x.history;
   });
   push();
 }
@@ -225,6 +233,7 @@ http.createServer(async (req, res) => {
   console.log(`NSE Pulse running at http://localhost:${PORT}`);
   every(pollIndices, 60e3);
   every(pollSensex, 60e3);
+  every(pollWorld, 60e3);
   every(pollFpi, 30 * 60e3); // NSDL publishes once a day
   every(pollGift, 60e3);      // GIFT Nifty trades ~21 h a day on NSE IX
   setTimeout(() => every(pollRsi, 30 * 60e3), 20e3); // after the first equities sweep

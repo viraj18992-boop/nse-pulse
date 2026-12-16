@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NAMES } from '../names.js';
-import { n500Movers, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
+import { n500Movers, fetchSensex, fetchWorld, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchGift, addGiftPoint } from '../lib/gift.js';
@@ -35,7 +35,9 @@ const prevRsiBase = await previous('rsi-base.json');
 const prevCrossBase = await previous('cross-base.json');
 const ps = prev?.state || {};
 const prevSensex = (ps.indices || []).find(i => i.indexName === 'SENSEX');
-const [sensex, idx, wrap, movers, eq, history] = await Promise.all([
+const prevWorld = (ps.world || []).map(i => ({ index: i, history: prev?.history?.[i.indexName] || [] }));
+const [world, sensex, idx, wrap, movers, eq, history] = await Promise.all([
+  attempt('world', fetchWorld, prevWorld.length ? prevWorld : null),
   attempt('sensex', fetchSensex, prevSensex ? { index: prevSensex, history: prev?.history?.SENSEX || [] } : null),
   attempt('indices', fetchIndices, null),
   attempt('wrap', fetchWrap, ps.wrap || null),
@@ -90,13 +92,14 @@ const equities = eq
 const data = {
   generatedAt: Date.now(),
   state: {
+    world: (world || []).map(w => w.index),
     indices: [...(idx?.indices || (ps.indices || []).filter(i => i.indexName !== 'SENSEX')), ...(sensex ? [sensex.index] : [])],
     indicesTs, wrap,
     movers: { ...movers, n500: eq && list ? n500Movers(eq, new Set(list.map(s => s.symbol))) : ps.movers?.n500 || null },
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
     intraday, fpi, gift, rsi500, cross500, errors,
   },
-  history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
+  history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}), ...Object.fromEntries((world || []).map(w => [w.index.indexName, w.history])) },
   equities,
   avgVol: crossBase ? avgVolumes(crossBase, date) : prev?.avgVol || {},
   names: { ...(prev?.names || {}), ...(wrap ? wrapNames(wrap) : {}), ...NAMES },
