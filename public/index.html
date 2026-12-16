@@ -124,7 +124,11 @@
   th:first-child,td:first-child{text-align:left}
   td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
   tr:last-child td{border-bottom:none}
-  td .sym{font-weight:600} td .co{display:block;font-size:11px;color:var(--muted)}
+  td .sym{font-weight:600}
+  td .wv{display:block;font-size:11px;color:var(--muted);font-weight:400;margin-top:2px;white-space:nowrap}
+  td .rv{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;font-weight:600;background:var(--line);color:var(--text)}
+  td .rv.hi{background:var(--accent);color:#fff}
+  td .rv.lo{color:var(--muted)} td .co{display:block;font-size:11px;color:var(--muted)}
   .pill{display:inline-block;min-width:62px;text-align:center;padding:2px 6px;border-radius:6px;font-weight:600}
   .pill.up{background:var(--upbg)} .pill.down{background:var(--downbg)}
   .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin:10px 0 8px;background:var(--line)}
@@ -245,7 +249,7 @@ const store = {get(k, d){try{return JSON.parse(localStorage.getItem(k)) ?? d}cat
 let S = null, H = {}, lastMsg = 0;
 // Hosted (GitHub Pages) mode reads data.json snapshots instead of the local server's live stream.
 const STATIC = !!window.NSE_STATIC;
-let EQ = new Map(), NAMES = {};
+let EQ = new Map(), NAMES = {}, AVGV = {};
 const shared = new Promise(r => window.NSE ? r(window.NSE) : addEventListener('nse-shared', () => r(window.NSE), {once: true}));
 let range = '1D', movTab = 'nifty', actTab = 'byValue';
 const WATCH_DEFAULT = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ITC', 'ICICIBANK', 'SBIN'];
@@ -853,19 +857,28 @@ function renderFpi() {
 }
 
 // ---------- watchlist ----------
+// Volume line under each watchlist stock: today's shares traded, and how that compares with its 20-day average
+function watchVol(d) {
+  if (!d.volume) return '';
+  const x = d.avgVol ? d.volume / d.avgVol : null;
+  const tip = `Volume today ${compact(d.volume)} shares${d.value != null ? ` (₹${fmt(d.value)} Cr traded)` : ''}` +
+    (x != null ? ` · 20-day average ${compact(d.avgVol)} → ${x.toFixed(2)}× average${S?.market?.open ? ' so far today' : ''}` : ' · 20-day average not available for this stock');
+  const pill = x == null ? '' : `<span class="rv ${x >= 1.5 ? 'hi' : x < 0.7 ? 'lo' : ''}">${x.toFixed(1)}×</span>`;
+  return `<span class="wv num" title="${esc(tip)}">Vol ${compact(d.volume)}${pill}</span>`;
+}
 function renderWatch() {
   $('watch').innerHTML = watch.length ? watch.map(sym => {
     const d = watchData.find(x => x.symbol === sym);
     if (!d) return `<tr><td><span class="sym">${esc(sym)}</span></td><td></td><td class="muted">loading…</td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
     if (d.error) return `<tr><td><span class="sym">${esc(sym)}</span></td><td></td><td class="err">not found on NSE</td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
     const sp = (d.spark || []).concat(d.ltp != null ? [d.ltp] : []);
-    return `<tr><td><span class="sym">${esc(sym)}</span></td><td>${spark(sp, d.change >= 0, 70, 22)}</td><td>${fmt(d.ltp)}<span class="co ${cls(d.change)}">${sgn(d.change)}%</span></td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
+    return `<tr><td><span class="sym">${esc(sym)}</span>${watchVol(d)}</td><td>${spark(sp, d.change >= 0, 70, 22)}</td><td>${fmt(d.ltp)}<span class="co ${cls(d.change)}">${sgn(d.change)}%</span></td><td><button class="rm" data-rm="${esc(sym)}" aria-label="Remove ${esc(sym)}">×</button></td></tr>`;
   }).join('') : '<tr><td class="empty">Search a symbol above to add it.</td></tr>';
 }
 $('watch').onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; watch = watch.filter(s => s !== b.dataset.rm); store.set('nse.watch', watch); renderWatch(); };
 async function loadWatch() {
   if (!watch.length) return renderWatch();
-  if (STATIC) watchData = watch.map(s => { const r = EQ.get(s); return r ? {symbol: s, ltp: r[1], change: r[2], spark: []} : EQ.size ? {symbol: s, error: 'not found'} : {symbol: s}; }).filter(d => 'ltp' in d || d.error);
+  if (STATIC) watchData = watch.map(s => { const r = EQ.get(s); return r ? {symbol: s, ltp: r[1], change: r[2], volume: r[3], value: r[4], avgVol: AVGV[s] ?? null, spark: []} : EQ.size ? {symbol: s, error: 'not found'} : {symbol: s}; }).filter(d => 'ltp' in d || d.error);
   else try { watchData = await (await fetch('/api/quotes?s=' + encodeURIComponent(watch.join(',')))).json(); } catch {}
   renderWatch();
 }
@@ -939,7 +952,7 @@ if (STATIC) {
       const nse = await shared;
       if (d.generatedAt !== gen) {
         gen = d.generatedAt; H = d.history || {}; NAMES = d.names || {};
-        EQ = new Map((d.equities || []).map(r => [r[0], r]));
+        EQ = new Map((d.equities || []).map(r => [r[0], r])); AVGV = d.avgVol || {};
         S = {...d.state, market: nse.marketStatus(d.state.indicesTs)};
         lastMsg = d.generatedAt;
         renderAll(); loadWatch();

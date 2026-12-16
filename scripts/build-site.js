@@ -10,7 +10,7 @@ import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchGift, addGiftPoint } from '../lib/gift.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
-import { refreshCross, rollCross, rankCross } from '../lib/cross500.js';
+import { refreshCross, rollCross, rankCross, noteVolumes, avgVolumes } from '../lib/cross500.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'site');
@@ -78,6 +78,7 @@ if (rsiBase && eqMap.size) rollBase(rsiBase, s => eqMap.get(s)?.preClosePrice ??
 const rsi500 = rsiBase ? rankRsi(rsiBase, s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date)
   : ps.rsi500 || null;
 const tradingDays = ((history || {})['NIFTY 50'] || []).map(b => b[0]);
+if (crossBase && eqMap.size && !marketStatus(indicesTs).open) noteVolumes(crossBase, s => eqMap.get(s)?.volume, date);
 if (crossBase && eqMap.size) rollCross(crossBase, s => eqMap.get(s)?.preClosePrice ?? null, tradingDays, prevTradingDay((history || {})['NIFTY 50'], date));
 const cross500 = crossBase ? rankCross(crossBase, s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date, tradingDays)
   : ps.cross500 || null;
@@ -97,6 +98,7 @@ const data = {
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
   equities,
+  avgVol: crossBase ? avgVolumes(crossBase, date) : prev?.avgVol || {},
   names: { ...(prev?.names || {}), ...(wrap ? wrapNames(wrap) : {}), ...NAMES },
 };
 

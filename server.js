@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NAMES } from './names.js';
-import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
+import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, avgVolume, addIntradayPoint } from './lib/nse.js';
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
 import { fetchGift, addGiftPoint } from './lib/gift.js';
@@ -206,8 +206,9 @@ http.createServer(async (req, res) => {
       const syms = (u.searchParams.get('s') || '').toUpperCase().split(',').filter(s => SYM.test(s)).slice(0, 30);
       const out = await Promise.all(syms.map(async s => {
         try {
-          const [q, sp] = await Promise.all([quote(s), spark(s).catch(() => [])]);
-          return { symbol: s, ltp: q.lastTradedPrice, change: q.perChange, spark: sp };
+          const [q, sp] = await Promise.all([quote(s), spark(s).catch(() => ({ closes: [], vols: [] }))]);
+          return { symbol: s, ltp: q.lastTradedPrice, change: q.perChange, spark: sp.closes,
+            volume: q.volume ?? null, value: q.value ?? null, avgVol: avgVolume(sp.vols, nseDate(state.indicesTs)) };
         } catch (e) { return { symbol: s, error: String(e.message) }; }
       }));
       return json(res, 200, out);
