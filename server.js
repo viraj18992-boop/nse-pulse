@@ -10,6 +10,7 @@ import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
 import { fetchGift, addGiftPoint } from './lib/gift.js';
 import { fetchOptionChain } from './lib/optchain.js';
+import { fetchNifty50, refreshFund, rankFii, rankGrowth } from './lib/fund.js';
 import { n500Movers } from './lib/nse.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from './lib/rsi500.js';
 import { refreshCross, rollCross, rankCross } from './lib/cross500.js';
@@ -22,7 +23,7 @@ const state = {
   indices: [], indicesTs: null, wrap: null,
   movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
   history: {}, intraday: { date: null, points: [] },
-  fpi: { latest: null, days: [] }, gift: { latest: null, points: [] }, world: [], optchain: null, rsi500: null, cross500: null,
+  fpi: { latest: null, days: [] }, gift: { latest: null, points: [] }, world: [], optchain: null, fiiBuy: null, qGrowth: null, rsi500: null, cross500: null,
   errors: {}, updated: {},
 };
 const equities = new Map(); // symbol -> stock (from the A–Z sweep)
@@ -109,7 +110,8 @@ async function pollFpi() {
 }
 // NIFTY 500 RSI: base saved in data/, history refreshed politely outside market hours, ranked after each equities sweep
 const rsiFile = path.join(DIR, 'data', 'rsi-base.json');
-let rsiBase = null, crossBase = null, n500Set = null;
+let rsiBase = null, crossBase = null, n500Set = null, fundBase = null, n50Set = null;
+const fundFile = path.join(DIR, 'data', 'fund-base.json');
 const crossFile = path.join(DIR, 'data', 'cross-base.json');
 function rankRsiNow() {
   if (!rsiBase) return;
@@ -120,6 +122,32 @@ function rankRsiNow() {
   const days = (state.history['NIFTY 50'] || []).map(b => b[0]);
   if (equities.size) rollCross(crossBase, s => equities.get(s)?.preClosePrice ?? null, days, prevTradingDay(state.history['NIFTY 50'], date));
   state.cross500 = rankCross(crossBase, s => { const q = equities.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date, days);
+  rankFundNow();
+}
+function rankFundNow() {
+  if (!fundBase) return;
+  const live = s => { const q = equities.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; };
+  const scopes = { nifty: n50Set || new Set(), n500: n500Set || new Set(), all: null };
+  const extra = { stocks: Object.keys(fundBase.stocks || {}).length, universe: equities.size || null };
+  state.fiiBuy = { ...rankFii(fundBase, scopes, live), ...extra };
+  state.qGrowth = { ...rankGrowth(fundBase, scopes, live), ...extra };
+}
+// FII holding and quarterly results for every NSE stock (Screener.in), paced; refreshed while the market is closed
+async function pollFund() {
+  await job('fund', async () => {
+    if (!fundBase) fundBase = JSON.parse(await fs.readFile(fundFile, 'utf8').catch(() => 'null'));
+    if (!n50Set) n50Set = new Set(await fetchNifty50());
+    if (!n500Set) n500Set = new Set((await fetchNifty500()).map(s => s.symbol));
+    if (!status().open && equities.size) {
+      const fb = await refreshFund(fundBase, [...equities.keys()].map(symbol => ({ symbol })), { maxCalls: 300, gapMs: 1200 });
+      fundBase = fb.base;
+      console.log(`[fund] ${fb.done} pages, ${fb.have} with data, ${fb.missing} not yet fetched${fb.blocked ? ', stopped: ' + fb.blocked : ''}`);
+      await fs.mkdir(path.dirname(fundFile), { recursive: true });
+      await fs.writeFile(fundFile, JSON.stringify(fundBase));
+    }
+    rankFundNow();
+  });
+  push();
 }
 async function pollRsi() {
   await job('rsi500', async () => {
@@ -243,6 +271,7 @@ http.createServer(async (req, res) => {
   every(pollGift, 60e3);
   every(pollOptions, 3 * 60e3); // NSE's option chain page refreshes about every 3 minutes      // GIFT Nifty trades ~21 h a day on NSE IX
   setTimeout(() => every(pollRsi, 30 * 60e3), 20e3); // after the first equities sweep
+  setTimeout(() => every(pollFund, 20 * 60e3), 60e3);
   every(pollWrap, 60e3);
   every(pollMovers, 120e3);
   every(pollEquities, 180e3);

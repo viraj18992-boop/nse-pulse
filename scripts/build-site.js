@@ -10,6 +10,8 @@ import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchGift, addGiftPoint } from '../lib/gift.js';
 import { fetchOptionChain } from '../lib/optchain.js';
+import { fetchNifty50, refreshFund, rankFii, rankGrowth } from '../lib/fund.js';
+const T0 = Date.now(); // the build job has a time limit: slow refreshes stop with time to spare
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
 import { refreshCross, rollCross, rankCross, noteVolumes, avgVolumes } from '../lib/cross500.js';
 
@@ -34,6 +36,7 @@ const attempt = async (name, fn, fallback) => {
 const prev = await previous('data.json');
 const prevRsiBase = await previous('rsi-base.json');
 const prevCrossBase = await previous('cross-base.json');
+const prevFundBase = await previous('fund-base.json');
 const ps = prev?.state || {};
 const prevSensex = (ps.indices || []).find(i => i.indexName === 'SENSEX');
 const prevWorld = (ps.world || []).map(i => ({ index: i, history: prev?.history?.[i.indexName] || [] }));
@@ -85,6 +88,18 @@ const rsi500 = rsiBase ? rankRsi(rsiBase, s => { const q = eqMap.get(s); return 
 const tradingDays = ((history || {})['NIFTY 50'] || []).map(b => b[0]);
 if (crossBase && eqMap.size && !marketStatus(indicesTs).open) noteVolumes(crossBase, s => eqMap.get(s)?.volume, date);
 if (crossBase && eqMap.size) rollCross(crossBase, s => eqMap.get(s)?.preClosePrice ?? null, tradingDays, prevTradingDay((history || {})['NIFTY 50'], date));
+// FII holding and quarterly results for every NSE stock (Screener.in): built over several closed-market runs
+let fundBase = prevFundBase;
+if (!marketStatus(indicesTs).open && eq?.length) {
+  const fb = await attempt('fund', () => refreshFund(prevFundBase, eq.map(s => ({ symbol: s.symbol })), { maxCalls: 400, gapMs: 1200, deadline: T0 + 11 * 60e3 }), null);
+  if (fb) { fundBase = fb.base; console.log(`Fundamentals: ${fb.done} pages (${fb.calls} calls), ${fb.have} stocks with data, ${fb.missing} not yet fetched${fb.blocked ? ', stopped: ' + fb.blocked : ''}`); }
+}
+const n50 = await attempt('nifty50', fetchNifty50, null);
+const fundScopes = { nifty: n50 ? new Set(n50) : new Set(), n500: list ? new Set(list.map(s => s.symbol)) : new Set(), all: null };
+const liveQ = s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; };
+const fiiBuy = fundBase ? { ...rankFii(fundBase, fundScopes, liveQ), stocks: Object.keys(fundBase.stocks || {}).length, universe: eq?.length || null } : ps.fiiBuy || null;
+const qGrowth = fundBase ? { ...rankGrowth(fundBase, fundScopes, liveQ), stocks: Object.keys(fundBase.stocks || {}).length, universe: eq?.length || null } : ps.qGrowth || null;
+
 const cross500 = crossBase ? rankCross(crossBase, s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date, tradingDays)
   : ps.cross500 || null;
 
@@ -100,7 +115,7 @@ const data = {
     indicesTs, wrap,
     movers: { ...movers, n500: eq && list ? n500Movers(eq, new Set(list.map(s => s.symbol))) : ps.movers?.n500 || null },
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
-    intraday, fpi, gift, optchain, rsi500, cross500, errors,
+    intraday, fpi, gift, optchain, fiiBuy, qGrowth, rsi500, cross500, errors,
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}), ...Object.fromEntries((world || []).map(w => [w.index.indexName, w.history])) },
   equities,
@@ -117,5 +132,6 @@ await fs.writeFile(path.join(OUT, 'data.json'), JSON.stringify(data));
 await fs.writeFile(path.join(OUT, '.nojekyll'), '');
 if (rsiBase) await fs.writeFile(path.join(OUT, 'rsi-base.json'), JSON.stringify(rsiBase));
 if (crossBase) await fs.writeFile(path.join(OUT, 'cross-base.json'), JSON.stringify(crossBase));
+if (fundBase) await fs.writeFile(path.join(OUT, 'fund-base.json'), JSON.stringify(fundBase));
 console.log(`Built site/ — NSE data as of ${indicesTs}, ${equities.length} stocks, ${intraday.points.length} intraday points` +
   (Object.keys(errors).length ? `, errors: ${Object.keys(errors).join(', ')}` : ''));

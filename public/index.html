@@ -133,6 +133,13 @@
   .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin:10px 0 8px;background:var(--line)}
   .legend{display:flex;justify-content:space-between;font-size:12px;gap:8px}
   .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .pair{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+  @media (max-width:1100px){.pair{grid-template-columns:minmax(0,1fr)}}
+  .fu h3{flex-wrap:wrap;row-gap:6px} .fu h3 .tabs{margin-left:auto}
+  .fuSub{font-size:11px;margin:-4px 0 8px}
+  .fu .nw{white-space:nowrap}
+  @media (max-width:720px){.fu .nw .muted{display:block;font-size:10px}}
+  .fu .bld{font-size:11px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:8px}
   .ocHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:13px}
   .ocHead small{font-size:11px;text-align:right}
   #oc{margin-top:10px} #oc .s{font-size:11px;color:var(--muted);margin-top:2px}
@@ -244,11 +251,23 @@
     <h3>NIFTY 500 · Death Cross <small id="dxSub">50-day average crossing below the 200-day</small></h3>
     <div id="dxBody"><div class="empty">Loading death crosses…</div></div>
   </div>
+  <div class="pair">
+    <div class="card fu">
+      <h3>FII Buying <small>top 10 by rise in FII holding</small><div class="tabs" data-g="fii"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="n500">NIFTY 500</button><button data-v="all">All</button></div></h3>
+      <div class="fuSub muted" id="fiiSub"></div>
+      <div id="fiiBody"><div class="empty">Loading FII holdings…</div></div>
+    </div>
+    <div class="card fu">
+      <h3>Quarterly Growth <small>sales &amp; profit up YoY, 3 quarters running</small><div class="tabs" data-g="grw"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="n500">NIFTY 500</button><button data-v="all">All</button></div></h3>
+      <div class="fuSub muted" id="grwSub"></div>
+      <div id="grwBody"><div class="empty">Loading quarterly results…</div></div>
+    </div>
+  </div>
   <div class="card fpi" style="grid-column:1/-1">
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
     <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial) · NIFTY option chain from the NSE website</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial) · NIFTY option chain from the NSE website · FII holdings and quarterly results from Screener.in</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -812,10 +831,41 @@ function renderActive() {
 }
 document.querySelectorAll('.tabs[data-g]').forEach(t => t.onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (t.dataset.g === 'mov') movTab = b.dataset.v; else actTab = b.dataset.v;
-  document.querySelectorAll(`.tabs[data-g="${t.dataset.g}"] button`).forEach(x => x.classList.toggle('on', x.dataset.v === b.dataset.v));
-  t.dataset.g === 'mov' ? renderMovers() : renderActive();
+  const g = t.dataset.g;
+  if (g === 'mov') movTab = b.dataset.v; else if (g === 'act') actTab = b.dataset.v; else if (g === 'fii') fiiTab = b.dataset.v; else if (g === 'grw') grwTab = b.dataset.v;
+  document.querySelectorAll(`.tabs[data-g="${g}"] button`).forEach(x => x.classList.toggle('on', x.dataset.v === b.dataset.v));
+  ({mov: renderMovers, act: renderActive, fii: renderFii, grw: renderGrowth})[g]?.();
 });
+
+// ---------- FII buying and quarterly growth (Screener.in, quarterly) ----------
+let fiiTab = 'nifty', grwTab = 'nifty';
+const SCOPE = {nifty: 'NIFTY 50', n500: 'NIFTY 500', all: 'all NSE'};
+const coName = sym => NAMES?.[sym] ? `<span class="co" title="${esc(NAMES[sym])}">${esc(NAMES[sym])}</span>` : '';
+const ltpCells = s => `<td class="hideS">${s.ltp == null ? '—' : fmt(s.ltp)}</td><td>${s.change == null ? '—' : `<span class="pill ${cls(s.change)}">${sgn(s.change)}%</span>`}</td>`;
+// while the first build is still fetching pages, say how far it has got
+const building = d => d?.universe && d.stocks < d.universe * 0.95
+  ? `<div class="bld">Still building: ${fmt(d.stocks, 0)} of ${fmt(d.universe, 0)} NSE stocks fetched so far. Fills in over the next day; the list below covers those fetched.</div>` : '';
+function renderFii() {
+  const d = S?.fiiBuy, sc = d?.scopes?.[fiiTab];
+  if (!sc) { $('fiiBody').innerHTML = `<div class="empty">${S?.errors?.fund ? 'Could not load company pages — retrying' : 'Building FII holdings for NSE stocks… (fills in over the next day)'}</div>`; $('fiiSub').textContent = ''; return; }
+  const prevQ = sc.top[0]?.prevQ;
+  $('fiiSub').textContent = `${prevQ ? prevQ + ' → ' : ''}${d.quarter} shareholding · ${fmt(sc.rising, 0)} of ${fmt(sc.count, 0)} ${SCOPE[fiiTab]} stocks raised FII holding`;
+  $('fiiBody').innerHTML = building(d) + (sc.top.length ? `<div class="gxWrap"><table class="num"><tr><th>#</th><th style="text-align:left">Stock</th><th class="hideS">LTP</th><th>Chg %</th><th>FII holding</th><th>Change</th></tr>${sc.top.map((s, i) => `<tr>
+      <td class="muted" style="text-align:left;width:22px">${i + 1}</td><td style="text-align:left"><span class="sym">${esc(s.symbol)}</span>${coName(s.symbol)}</td>${ltpCells(s)}
+      <td class="nw"><span class="muted">${fmt(s.prev)}% →</span> <b>${fmt(s.fii)}%</b></td><td class="up nw">+${fmt(s.chg)} pp</td></tr>`).join('')}</table></div>`
+    : `<div class="empty">No ${SCOPE[fiiTab]} stock raised FII holding this quarter (of those fetched so far).</div>`) +
+    `<div class="muted" style="font-size:11px;margin-top:8px">FII = foreign institutional / portfolio investors' share of the company, from quarterly shareholding filings (via Screener.in). pp = percentage points. Quarterly data, not daily trades.</div>`;
+}
+function renderGrowth() {
+  const d = S?.qGrowth, sc = d?.scopes?.[grwTab];
+  if (!sc) { $('grwBody').innerHTML = `<div class="empty">${S?.errors?.fund ? 'Could not load company pages — retrying' : 'Building quarterly results for NSE stocks… (fills in over the next day)'}</div>`; $('grwSub').textContent = ''; return; }
+  $('grwSub').textContent = `Results to ${d.quarter} · ${fmt(sc.count, 0)} ${SCOPE[grwTab]} stocks grew sales and profit year-on-year in each of the last 3 quarters`;
+  $('grwBody').innerHTML = building(d) + (sc.top.length ? `<div class="gxWrap"><table class="num"><tr><th>#</th><th style="text-align:left">Stock</th><th class="hideS">LTP</th><th>Chg %</th><th>Sales YoY</th><th>Profit YoY</th><th class="hideS">Net profit</th></tr>${sc.top.map((s, i) => `<tr>
+      <td class="muted" style="text-align:left;width:22px">${i + 1}</td><td style="text-align:left"><span class="sym">${esc(s.symbol)}</span>${coName(s.symbol)}</td>${ltpCells(s)}
+      <td class="up">+${fmt(s.salesG, 1)}%</td><td class="up">+${fmt(s.profitG, 1)}%</td><td class="hideS nw">₹${fmt(s.profit, 0)} Cr</td></tr>`).join('')}</table></div>`
+    : `<div class="empty">No ${SCOPE[grwTab]} stock meets the rule yet (of those fetched so far).</div>`) +
+    `<div class="muted" style="font-size:11px;margin-top:8px">Top 10 by latest-quarter net profit growth vs the same quarter a year earlier. Consolidated results where reported, else standalone (via Screener.in). A screen, not a recommendation.</div>`;
+}
 
 // ---------- NIFTY 500 RSI ----------
 function renderRsi500() {
@@ -993,9 +1043,9 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
     if (Number.isFinite(value)) { $('viewsN').textContent = value.toLocaleString('en-IN'); $('views').hidden = false; }
   } catch {} // counter is optional: never break the dashboard
 })();
-function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFpi(); }
+function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFii(); renderGrowth(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, NIFTY option chain from the NSE website, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, NIFTY option chain from the NSE website, FII holdings and quarterly results from Screener.in, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {
