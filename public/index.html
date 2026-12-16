@@ -22,6 +22,8 @@
   header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
   .brand{font-weight:700;font-size:16px}
   .brand span{color:var(--accent)}
+  .views{margin-left:-12px;display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+  .views b{color:var(--text);font-weight:600}
   .status{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;font-weight:600;font-size:12px;background:var(--panel2);color:var(--muted)}
   .status.open{background:var(--upbg);color:var(--up)}
   .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
@@ -150,6 +152,7 @@
 <body>
 <header>
   <div class="brand">NSE <span>Pulse</span></div>
+  <div class="views num" id="views" hidden title="Total page views of this dashboard (every visit and refresh counts)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><b id="viewsN">—</b><span>views</span></div>
   <div class="status" id="status"><span class="dot"></span><span id="statusTxt">Connecting…</span></div>
   <div class="clock num" id="clock">Waiting for data…</div>
   <div class="right">
@@ -783,8 +786,8 @@ function renderRsi500() {
       <div class="hist num">${r.buckets.map((n, k) => `<div title="RSI ${k * 10}–${k * 10 + 10}: ${n} stocks"><span>${n || ''}</span><b style="height:${n / hmx * 70}%;background:${zoneCol(k)};opacity:${k >= 3 && k < 7 ? .5 : 1}"></b><span>${k * 10}</span></div>`).join('')}</div>
       <div class="muted" style="font-size:11px;margin-top:8px">Number of stocks in each RSI band. High RSI means strong recent gains (possibly stretched); low RSI means strong recent falls.</div>
     </div>
-    <div><h4>Highest RSI — top 10 (overbought end)</h4>${table(r.top, 'Stock')}</div>
-    <div><h4>Lowest RSI — top 10 (oversold end)</h4>${table(r.bottom, 'Stock')}</div>`;
+    <div><h4>Highest RSI — top 10 (overbought end)</h4><div class="gxWrap">${table(r.top, 'Stock')}</div></div>
+    <div><h4>Lowest RSI — top 10 (oversold end)</h4><div class="gxWrap">${table(r.bottom, 'Stock')}</div></div>`;
 }
 
 // ---------- NIFTY 500 golden crossovers ----------
@@ -912,6 +915,17 @@ sugg.onclick = e => { const b = e.target.closest('[data-s]'); if (b) addSym(b.da
 document.addEventListener('click', e => { if (!e.target.closest('.right')) { sList = []; showSugg(); } });
 
 // ---------- live stream ----------
+// Page-view counter (Abacus, a free counting service: abacus.jasoncameron.dev). Counts every load of the
+// published GitHub Pages site; anywhere else (local testing) it only reads the count without adding to it.
+(async () => {
+  const live = location.hostname.endsWith('github.io');
+  try {
+    const r = await fetch(`https://abacus.jasoncameron.dev/${live ? 'hit' : 'get'}/nsepulse-q7k2m9/views`, {signal: AbortSignal.timeout(8000)});
+    if (!r.ok) return; // e.g. 404 before the first count: keep the badge hidden
+    const {value} = await r.json();
+    if (Number.isFinite(value)) { $('viewsN').textContent = value.toLocaleString('en-IN'); $('views').hidden = false; }
+  } catch {} // counter is optional: never break the dashboard
+})();
 function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFpi(); }
 if (STATIC) {
   $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
