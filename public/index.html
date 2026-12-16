@@ -248,7 +248,10 @@ const STATIC = !!window.NSE_STATIC;
 let EQ = new Map(), NAMES = {};
 const shared = new Promise(r => window.NSE ? r(window.NSE) : addEventListener('nse-shared', () => r(window.NSE), {once: true}));
 let range = '1D', movTab = 'nifty', actTab = 'byValue';
-let watch = store.get('nse.watch', ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ITC']);
+const WATCH_DEFAULT = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ITC', 'ICICIBANK', 'SBIN'];
+let watch = store.get('nse.watch', WATCH_DEFAULT);
+// lists still on the old 5-stock default get the new 7-stock default; customised lists are left alone
+if (watch.join() === 'RELIANCE,TCS,HDFCBANK,INFY,ITC') { watch = WATCH_DEFAULT.slice(); store.set('nse.watch', watch); }
 let watchData = [];
 
 // theme
