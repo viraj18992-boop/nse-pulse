@@ -192,11 +192,11 @@
   </div>
 
   <div class="card">
-    <h3>Top Gainers <div class="tabs" data-g="mov"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="all">All</button></div></h3>
+    <h3>Top Gainers <div class="tabs" data-g="mov"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="n500">NIFTY 500</button><button data-v="all">All</button></div></h3>
     <table class="num" id="gainers"></table>
   </div>
   <div class="card">
-    <h3>Top Losers <div class="tabs" data-g="mov"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="all">All</button></div></h3>
+    <h3>Top Losers <div class="tabs" data-g="mov"><button data-v="nifty" class="on">NIFTY 50</button><button data-v="n500">NIFTY 500</button><button data-v="all">All</button></div></h3>
     <table class="num" id="losers"></table>
   </div>
   <div class="card">
@@ -724,7 +724,8 @@ const moverHead = '<tr><th>Symbol</th><th>LTP</th><th>Chg %</th></tr>';
 const moverRow = s => `<tr><td><span class="sym">${esc(s.symbol)}</span><span class="co">Turnover ${esc(s.turnover || '—')}</span></td><td>${fmt(s.ltp)}</td><td><span class="pill ${cls(s.perChange)}">${sgn(s.perChange)}%</span></td></tr>`;
 function renderMovers() {
   const m = S.movers?.[movTab];
-  const body = list => list?.length ? moverHead + list.slice(0, 6).map(moverRow).join('') : `<tr><td class="empty" colspan="3">${S.errors.movers ? 'Could not load movers — retrying' : 'Loading…'}</td></tr>`;
+  const err = movTab === 'n500' ? S.errors.equities || S.errors.nifty500 : S.errors.movers;
+  const body = list => list?.length ? moverHead + list.slice(0, 6).map(moverRow).join('') : `<tr><td class="empty" colspan="3">${err ? 'Could not load movers — retrying' : movTab === 'n500' ? 'Scanning NIFTY 500 stocks… (first load takes ~20s)' : 'Loading…'}</td></tr>`;
   $('gainers').innerHTML = body(m?.gainers); $('losers').innerHTML = body(m?.losers);
 }
 function renderHeat() {

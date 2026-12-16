@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NAMES } from '../names.js';
-import { fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
+import { n500Movers, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
@@ -57,8 +57,8 @@ if (idx && marketStatus(indicesTs).open) addIntradayPoint(intraday.points, idx.n
 
 // NIFTY 500 RSI: history calls only outside market hours, capped per run; otherwise roll the saved base forward
 let rsiBase = prevRsiBase, crossBase = prevCrossBase;
+const list = await attempt('nifty500', fetchNifty500, null);
 if (!marketStatus(indicesTs).open) {
-  const list = await attempt('nifty500', fetchNifty500, null);
   if (list) {
     const res = await attempt('rsi500', () => refreshBase(prevRsiBase, list, { maxCalls: 500 }), null);
     if (res) { rsiBase = res.base; console.log(`RSI base: ${res.calls} history calls, ${res.missing} stocks still missing${res.blocked ? ', stopped on 403' : ''}`); }
@@ -84,7 +84,8 @@ const data = {
   generatedAt: Date.now(),
   state: {
     indices: [...(idx?.indices || (ps.indices || []).filter(i => i.indexName !== 'SENSEX')), ...(sensex ? [sensex.index] : [])],
-    indicesTs, wrap, movers,
+    indicesTs, wrap,
+    movers: { ...movers, n500: eq && list ? n500Movers(eq, new Set(list.map(s => s.symbol))) : ps.movers?.n500 || null },
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
     intraday, fpi, rsi500, cross500, errors,
   },

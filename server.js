@@ -8,6 +8,7 @@ import { NAMES } from './names.js';
 import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, fetchStockSpark, addIntradayPoint } from './lib/nse.js';
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
+import { n500Movers } from './lib/nse.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from './lib/rsi500.js';
 import { refreshCross, rollCross, rankCross } from './lib/cross500.js';
 
@@ -90,7 +91,7 @@ async function pollFpi() {
 }
 // NIFTY 500 RSI: base saved in data/, history refreshed politely outside market hours, ranked after each equities sweep
 const rsiFile = path.join(DIR, 'data', 'rsi-base.json');
-let rsiBase = null, crossBase = null;
+let rsiBase = null, crossBase = null, n500Set = null;
 const crossFile = path.join(DIR, 'data', 'cross-base.json');
 function rankRsiNow() {
   if (!rsiBase) return;
@@ -129,7 +130,7 @@ async function pollWrap() {
   push();
 }
 async function pollMovers() {
-  await job('movers', async () => { state.movers = await fetchMovers(); });
+  await job('movers', async () => { state.movers = { ...await fetchMovers(), n500: state.movers.n500 || null }; });
   push();
 }
 async function pollEquities() {
@@ -140,6 +141,8 @@ async function pollEquities() {
     equitiesAt = Date.now();
     state.active = mostActive(eq);
     rankRsiNow();
+    if (!n500Set) n500Set = new Set((await fetchNifty500()).map(s => s.symbol));
+    state.movers = { ...state.movers, n500: n500Movers(eq, n500Set) };
   });
   push();
 }
