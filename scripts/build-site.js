@@ -9,6 +9,7 @@ import { n500Movers, fetchSensex, fetchWorld, fetchIndices, fetchWrap, fetchMove
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchGift, addGiftPoint } from '../lib/gift.js';
+import { fetchOptionChain } from '../lib/optchain.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
 import { refreshCross, rollCross, rankCross, noteVolumes, avgVolumes } from '../lib/cross500.js';
 
@@ -56,6 +57,8 @@ const fpi = { latest: fpiLatest, days: addFpiDay(prevFpi.days, fpiLatest) };
 // GIFT Nifty from NSE IX (keeps the previous quote if NSE IX is unreachable)
 const prevGift = ps.gift || { latest: null, points: [] };
 const giftLatest = await attempt('gift', fetchGift, prevGift.latest);
+// NIFTY option chain summary from NSE's website (keeps the previous one if NSE blocks the request)
+const optchain = await attempt('optchain', fetchOptionChain, ps.optchain || null);
 const gift = { latest: giftLatest, points: giftLatest === prevGift.latest ? prevGift.points : addGiftPoint(prevGift.points, giftLatest) };
 
 const indicesTs = idx?.ts || ps.indicesTs || null;
@@ -97,7 +100,7 @@ const data = {
     indicesTs, wrap,
     movers: { ...movers, n500: eq && list ? n500Movers(eq, new Set(list.map(s => s.symbol))) : ps.movers?.n500 || null },
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
-    intraday, fpi, gift, rsi500, cross500, errors,
+    intraday, fpi, gift, optchain, rsi500, cross500, errors,
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}), ...Object.fromEntries((world || []).map(w => [w.index.indexName, w.history])) },
   equities,

@@ -9,6 +9,7 @@ import { LIVE, call, fetchSensex, fetchWorld, fetchIndices, fetchWrap, fetchMove
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
 import { fetchGift, addGiftPoint } from './lib/gift.js';
+import { fetchOptionChain } from './lib/optchain.js';
 import { n500Movers } from './lib/nse.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from './lib/rsi500.js';
 import { refreshCross, rollCross, rankCross } from './lib/cross500.js';
@@ -21,7 +22,7 @@ const state = {
   indices: [], indicesTs: null, wrap: null,
   movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
   history: {}, intraday: { date: null, points: [] },
-  fpi: { latest: null, days: [] }, gift: { latest: null, points: [] }, world: [], rsi500: null, cross500: null,
+  fpi: { latest: null, days: [] }, gift: { latest: null, points: [] }, world: [], optchain: null, rsi500: null, cross500: null,
   errors: {}, updated: {},
 };
 const equities = new Map(); // symbol -> stock (from the A–Z sweep)
@@ -88,6 +89,10 @@ async function pollSensex() {
   push(); push('history');
 }
 const fpiFile = path.join(DIR, 'data', 'fpi-days.json');
+async function pollOptions() {
+  await job('optchain', async () => { state.optchain = await fetchOptionChain(); });
+  push();
+}
 async function pollGift() {
   await job('gift', async () => { const g = await fetchGift(); state.gift = { latest: g, points: addGiftPoint(state.gift.points, g) }; });
   push();
@@ -235,7 +240,8 @@ http.createServer(async (req, res) => {
   every(pollSensex, 60e3);
   every(pollWorld, 60e3);
   every(pollFpi, 30 * 60e3); // NSDL publishes once a day
-  every(pollGift, 60e3);      // GIFT Nifty trades ~21 h a day on NSE IX
+  every(pollGift, 60e3);
+  every(pollOptions, 3 * 60e3); // NSE's option chain page refreshes about every 3 minutes      // GIFT Nifty trades ~21 h a day on NSE IX
   setTimeout(() => every(pollRsi, 30 * 60e3), 20e3); // after the first equities sweep
   every(pollWrap, 60e3);
   every(pollMovers, 120e3);

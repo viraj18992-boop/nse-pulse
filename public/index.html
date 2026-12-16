@@ -133,6 +133,9 @@
   .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin:10px 0 8px;background:var(--line)}
   .legend{display:flex;justify-content:space-between;font-size:12px;gap:8px}
   .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .ocHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:13px}
+  .ocHead small{font-size:11px;text-align:right}
+  #oc{margin-top:10px} #oc .s{font-size:11px;color:var(--muted);margin-top:2px}
   .stat>div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px}
   .stat .k{font-size:11px;color:var(--muted)} .stat .v{font-size:16px;font-weight:700}
   .heat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
@@ -199,6 +202,13 @@
       <div><div class="k">52W Highs</div><div class="v up" id="hi52">—</div></div>
       <div><div class="k">52W Lows</div><div class="v down" id="lo52">—</div></div>
     </div>
+    <div class="ocHead"><b>NIFTY Option Chain</b><small id="ocSub" class="muted">loading…</small></div>
+    <div class="stat num" id="oc">
+      <div title="Put-Call Ratio: total put open interest ÷ total call open interest for this expiry"><div class="k">PCR (OI)</div><div class="v" id="ocPcr">—</div><div class="s" id="ocPcrS"></div></div>
+      <div title="Max pain: the expiry price at which option buyers as a whole would lose the most"><div class="k">Max Pain</div><div class="v" id="ocPain">—</div><div class="s" id="ocPainS"></div></div>
+      <div title="Strike with the most put open interest (support) and the most call open interest (resistance)"><div class="k">Support / Resistance</div><div class="v" id="ocSR">—</div><div class="s" id="ocSRS"></div></div>
+      <div title="Implied volatility of the at-the-money strike (average of call and put)"><div class="k">ATM IV</div><div class="v" id="ocIv">—</div><div class="s" id="ocIvS"></div></div>
+    </div>
   </div>
 
   <div class="card">
@@ -238,7 +248,7 @@
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
     <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial)</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial) · NIFTY option chain from the NSE website</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -755,6 +765,25 @@ function renderBreadth() {
   if (v) $('vix').innerHTML = `<span class="${cls(-v.change)}">${fmt(v.last)}</span> <small class="${cls(-v.change)}" style="font-size:11px">${sgn(v.percChange)}%</small>`;
   const e = w?.equityIndices; if (e) $('idxUD').innerHTML = `<span class="up">${e.rose}</span> <span class="muted">/</span> <span class="down">${e.fell}</span>`;
   const f = w?.fiftyTwoWeek; if (f) { $('hi52').textContent = f.newHighs; $('lo52').textContent = f.newLows; }
+  renderOptions();
+}
+// NIFTY option chain summary (nearest expiry) from NSE
+function renderOptions() {
+  const o = S?.optchain;
+  if (!o) { $('ocSub').textContent = S?.errors?.optchain ? 'NSE option chain unavailable' : 'loading…'; return; }
+  const exp = o.expiry.replace(/-\d{4}$/, '').replace('-', ' ');
+  const m = /^(\d+)-(\w+)-\d{4} (\d+:\d+)/.exec(o.timestamp || '');
+  $('ocSub').textContent = `${exp} expiry${m ? ` · as of ${m[1]} ${m[2]}, ${m[3]}` : ''}`;
+  const lean = o.pcr == null ? '' : o.pcr > 1.2 ? 'bullish (heavy put writing)' : o.pcr < 0.7 ? 'bearish (heavy call writing)' : 'neutral';
+  $('ocPcr').innerHTML = o.pcr == null ? '—' : `<span class="${o.pcr > 1.2 ? 'up' : o.pcr < 0.7 ? 'down' : ''}">${fmt(o.pcr)}</span>`;
+  $('ocPcrS').textContent = lean;
+  $('ocPain').textContent = fmt(o.maxPain, 0);
+  const d = o.spot && o.maxPain ? o.maxPain - o.spot : null;
+  $('ocPainS').textContent = d == null ? '' : `${sgn(d)} from NIFTY ${fmt(o.spot)}`;
+  $('ocSR').innerHTML = `<span class="up">${fmt(o.support.strike, 0)}</span> <span class="muted">/</span> <span class="down">${fmt(o.resistance.strike, 0)}</span>`;
+  $('ocSRS').textContent = 'highest put / call OI';
+  $('ocIv').textContent = o.atm.iv == null ? '—' : fmt(o.atm.iv) + '%';
+  $('ocIvS').textContent = `${fmt(o.atm.strike, 0)} strike`;
 }
 
 // ---------- movers / heatmap / active ----------
@@ -966,7 +995,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
 })();
 function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, NIFTY option chain from the NSE website, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {
