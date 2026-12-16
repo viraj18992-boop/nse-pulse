@@ -44,7 +44,7 @@
   tr.flash td{animation:flash 2s ease-out}
   @media (prefers-reduced-motion:reduce){tr.flash td{animation:none;background:var(--upbg)}}
   .theme{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
-  .tickers{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;padding:16px 24px 0}
+  .tickers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding:16px 24px 0}
   .tk .g{font-size:11px;margin-top:3px;color:var(--muted)}
   .tk .g b{font-weight:600}
   .tk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
@@ -237,7 +237,7 @@
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
     <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver and copper from Yahoo Finance (unofficial)</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper and USD/INR from Yahoo Finance (unofficial)</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -304,17 +304,17 @@ function renderTickers() {
     const u = i.change >= 0;
     return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v num">${fmt(i.last)}</div>
       <div class="c num ${cls(i.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(i.change))} (${sgn(i.percChange)}%)</div>${tileRsi(name)}</div>${spark(closes(name, 22), u)}</div>`;
-  }).join('') + giftTile() + [['DOW JONES', 'Dow Jones Industrial Average'], ['NASDAQ', 'Nasdaq Composite'], ['BRENT CRUDE', 'Brent crude oil, front-month futures, US$ per barrel', '$/bbl'], ['GOLD', 'Gold, front-month COMEX futures, US$ per troy ounce', '$/oz'], ['SILVER', 'Silver, front-month COMEX futures, US$ per troy ounce', '$/oz'], ['COPPER', 'Copper, front-month COMEX futures, US$ per pound', '$/lb']].map(worldTile).join('');
+  }).join('') + giftTile() + [['DOW JONES', 'Dow Jones Industrial Average'], ['NASDAQ', 'Nasdaq Composite'], ['BRENT CRUDE', 'Brent crude oil, front-month futures, US$ per barrel', '$/bbl'], ['GOLD', 'Gold, front-month COMEX futures, US$ per troy ounce', '$/oz'], ['SILVER', 'Silver, front-month COMEX futures, US$ per troy ounce', '$/oz'], ['COPPER', 'Copper, front-month COMEX futures, US$ per pound', '$/lb'], ['USD/INR', 'Indian rupees per US dollar (a rising number means a weaker rupee)', '₹ per $', '₹']].map(worldTile).join('');
 }
 // US indices (Yahoo Finance): the session is US time, so a late-evening IST tile shows the US market live
-function worldTile([name, full, unit]) {
+function worldTile([name, full, unit, cur = unit ? '$' : '']) {
   const w = (S?.world || []).find(x => x.indexName === name);
   if (!w) return `<div class="tk"><div><div class="n">${esc(name)}</div><div class="v ${S?.errors?.world ? '' : 'skel'}">${S?.errors?.world ? '—' : '00,000.00'}</div><div class="c ${S?.errors?.world ? 'muted' : 'skel'}">${S?.errors?.world ? 'unavailable' : 'loading'}</div></div></div>`;
   const u = w.change >= 0;
   const h = (H[name] || []).slice(-22).map(b => b[1]);
   if (w.session && H[name]?.at(-1)?.[0] !== w.session) h.push(w.last);
   const r = rsi((H[name] || []).slice(-120).map(b => b[1])).pop();
-  return `<div class="tk" title="${esc(full)} · as of ${esc(w.timeVal || '')} IST · Yahoo Finance (unofficial)"><div><div class="n">${esc(name)}${unit ? ` <span class="muted" style="font-weight:400">· ${unit}</span>` : ''}</div><div class="v num">${unit ? '$' : ''}${fmt(w.last)}</div>
+  return `<div class="tk" title="${esc(full)} · as of ${esc(w.timeVal || '')} IST · Yahoo Finance (unofficial)"><div><div class="n">${esc(name)}${unit ? ` <span class="muted" style="font-weight:400">· ${unit}</span>` : ''}</div><div class="v num">${cur}${fmt(w.last)}</div>
     <div class="c num ${cls(w.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(w.change))} (${sgn(w.percChange)}%)</div>${r == null ? '' : `<div class="r num">RSI ${fmt(r, 0)} · ${rsiZone(r)}</div>`}</div>${spark(h, u)}</div>`;
 }
 // GIFT Nifty (NSE IX near-month NIFTY future): premium to NIFTY 50 live, or the gap it implies while NSE is closed
@@ -965,7 +965,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
 })();
 function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver and copper from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper and USD/INR from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {
