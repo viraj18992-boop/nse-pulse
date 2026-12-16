@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NSE Pulse — Live Market Dashboard</title>
 <style>
-  :root{--sig:#f59e0b;--bb:#a78bfa;
+  :root{--sig:#f59e0b;--bb:#a78bfa;--vavg:#38bdf8;
     --bg:#0b0f17; --panel:#121826; --panel2:#171f30; --line:#222c40; --text:#e6ebf5; --muted:#8a95ab;
     --up:#22c55e; --down:#ef4444; --accent:#3b82f6; --upbg:rgba(34,197,94,.12); --downbg:rgba(239,68,68,.12);
   }
@@ -69,6 +69,7 @@
   .rsiHead b{font-size:14px}
   .rsiHint{margin-left:auto;font-size:11px}
   #macd{display:block;width:100%;height:100px}
+  #vol{display:block;width:100%;height:80px}
   .chartHead .tabs{flex-shrink:0}
   @media (max-width:720px){.chartHead{flex-wrap:wrap;row-gap:8px}.chartHead #rangeLbl{flex-basis:50%}}
   .bbInfo{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12px;color:var(--muted);margin:2px 0 4px}
@@ -160,7 +161,7 @@
 <main>
   <div class="card span2">
     <h3 class="chartHead">NIFTY 50 <span id="rangeLbl" class="muted" style="font-weight:400;margin-right:auto">· Intraday</span>
-      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button><button id="macdBtn" title="Show or hide MACD (12, 26, 9)" aria-label="Toggle MACD indicator">MACD</button><button id="bbBtn" title="Show or hide Bollinger Bands (20, 2)" aria-label="Toggle Bollinger Bands">BB</button></div>
+      <div class="tabs" style="margin-right:8px"><button id="rsiBtn" title="Show or hide RSI (14)" aria-label="Toggle RSI indicator">RSI</button><button id="macdBtn" title="Show or hide MACD (12, 26, 9)" aria-label="Toggle MACD indicator">MACD</button><button id="bbBtn" title="Show or hide Bollinger Bands (20, 2)" aria-label="Toggle Bollinger Bands">BB</button><button id="volBtn" title="Show or hide daily volume" aria-label="Toggle volume indicator">VOL</button></div>
       <div class="tabs" id="modes" style="margin-right:8px"><button data-m="line" class="on" title="Line chart">Line</button><button data-m="candle" title="Candlestick chart">Candles</button></div>
       <div class="tabs" id="ranges"><button data-r="1D" class="on">1D</button><button data-r="5D">5D</button><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y">1Y</button></div></h3>
     <div class="chartHead">
@@ -169,6 +170,7 @@
     </div>
     <div class="note" id="chartNote"></div><div class="bbInfo num" id="bbInfo" hidden></div><div class="chartWrap"><svg id="chart"></svg><div class="tip num" id="tip"></div></div>
     <div id="rsiBox" hidden><div class="rsiHead"><span>RSI (14)</span><b id="rsiVal" class="num">—</b><span id="rsiZone" class="muted"></span><span class="muted rsiHint">above 70 overbought · below 30 oversold</span></div><svg id="rsi"></svg></div>
+    <div id="volBox" hidden><div class="rsiHead"><span>Volume</span><b id="volVal" class="num">—</b><span id="volState" class="muted"></span><span class="muted rsiHint"><span class="macdKey"><i style="background:var(--vavg)"></i>20-day average</span> · bar colour = day up / down</span></div><svg id="vol"></svg></div>
     <div id="macdBox" hidden><div class="rsiHead"><span>MACD (12, 26, 9)</span><b id="macdVal" class="num">—</b><span id="macdState" class="muted"></span><span class="muted rsiHint"><span class="macdKey"><i style="background:var(--accent)"></i>MACD</span> · <span class="macdKey"><i style="background:var(--sig)"></i>Signal</span> · bars = MACD − signal</span></div><svg id="macd"></svg></div>
   </div>
 
@@ -333,10 +335,13 @@ function bollinger(vals, n = 20, k = 2) {
 }
 const withRsi = pts => {
   const v = pts.map(p => p.v), r = rsi(v), md = macd(v), bb = bollinger(v);
-  return pts.map((p, i) => ({...p, r: r[i], m: md[i].m, ms: md[i].s, mh: md[i].h, bu: bb[i]?.u, bm: bb[i]?.mid, bl: bb[i]?.l}));
+  // 20-day average volume and the previous close (for up/down bar colour)
+  const va = pts.map((p, i) => { const w = pts.slice(Math.max(0, i - 19), i + 1).map(q => q.vol).filter(x => x != null); return p.vol != null && w.length === 20 ? w.reduce((a, b) => a + b, 0) / 20 : null; });
+  return pts.map((p, i) => ({...p, r: r[i], m: md[i].m, ms: md[i].s, mh: md[i].h, bu: bb[i]?.u, bm: bb[i]?.mid, bl: bb[i]?.l, va: va[i], pv: i ? pts[i - 1].v : null}));
 };
 const rsiZone = r => r == null ? '' : r >= 70 ? 'Overbought' : r <= 30 ? 'Oversold' : 'Neutral';
-let showRsi = store.get('nse.rsi', true), showMacd = store.get('nse.macd', true), showBB = store.get('nse.bb', true);
+let showRsi = store.get('nse.rsi', true), showMacd = store.get('nse.macd', true), showBB = store.get('nse.bb', true), showVol = store.get('nse.vol', true);
+const crs = n => n == null ? '—' : n >= 1e7 ? fmt(n / 1e7) + ' Cr' : n >= 1e5 ? fmt(n / 1e5) + ' L' : fmt(n, 0); // shares in crore / lakh
 const hhmm = x => { const t = x + 555; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 function chartSeries() {
   const n = idx('NIFTY 50');
@@ -362,7 +367,7 @@ function chartSeries() {
     return {kind: 'intraday', pts: withRsi(raw.map(p => ({...p, lbl: hhmm(p.x)}))), base: n?.previousClose};
   }
   const take = {'5D': 5, '1M': 22, '6M': 126, '1Y': 250}[range];
-  let rows = (H['NIFTY 50'] || []).map(d => ({d: d[0], v: d[1], o: d[2], h: d[3], lo: d[4]}));
+  let rows = (H['NIFTY 50'] || []).map(d => ({d: d[0], v: d[1], o: d[2], h: d[3], lo: d[4], vol: d[5] ?? null, tov: d[6] ?? null}));
   const dd = S.intraday?.date, last = rows[rows.length - 1];
   if (n && dd && (!last || last.d < dd)) rows.push({d: dd, v: n.last, o: n.open, h: n.high, lo: n.low}); // today, live
   rows = withRsi(rows).slice(-take); // RSI, MACD and Bollinger from the full year, so short ranges still have values
@@ -389,7 +394,7 @@ function drawChart() {
   }
   const daily = !(range === '1D' && !s?.fallback);
   $('rangeLbl').textContent = daily ? (s?.candle ? '· Daily candles' : '· Daily close') : (s?.candle ? '· 5-min candles' : '· Intraday');
-  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; $('macdBox').hidden = true; $('bbInfo').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
+  if (!s || s.pts.length < (s.candle ? 1 : 2)) { svg.innerHTML = ''; $('rsiBox').hidden = true; $('macdBox').hidden = true; $('bbInfo').hidden = true; $('volBox').hidden = true; if (!note.textContent) note.textContent = 'Loading history…'; return; }
   const P = s.pts, C = !!s.candle;
   const vals = P.flatMap(p => C ? [p.h ?? p.v, p.lo ?? p.v] : [p.v]).concat(s.base != null && s.kind === 'intraday' ? [s.base] : [])
     .concat(showBB ? P.flatMap(p => p.bu != null ? [p.bu, p.bl] : []) : []);
@@ -464,6 +469,33 @@ function drawChart() {
     rsvg.setAttribute('viewBox', `0 0 ${W} ${RH}`);
     rsvg.innerHTML = rg;
   }
+  // Volume pane (daily only: NSE gives index volume per day, not intraday)
+  const vbox = $('volBox'), vsvg = $('vol');
+  vbox.hidden = !showVol;
+  if (showVol) {
+    const VH = 80, vp = P.filter(p => p.vol != null);
+    if (s.kind !== 'daily' || !vp.length) {
+      $('volVal').textContent = '—'; $('volState').textContent = s.kind !== 'daily' ? 'NSE publishes index volume per day only — pick 5D or longer' : 'no volume data yet';
+      vsvg.setAttribute('viewBox', `0 0 ${W} ${VH}`); vsvg.innerHTML = '';
+    } else {
+      const vmx = Math.max(...vp.map(p => Math.max(p.vol, p.va ?? 0))) * 1.08, VY = v => VH - 4 - v / vmx * (VH - 10);
+      const lv = vp[vp.length - 1], ratio = lv.va ? lv.vol / lv.va : null;
+      $('volVal').textContent = crs(lv.vol);
+      $('volState').innerHTML = `shares${lv.d !== P[P.length - 1].d ? ` on ${new Date(lv.d + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short'})} (today's volume comes after the close)` : ''}`
+        + (lv.tov != null ? ` · ₹${fmt(lv.tov, 0)} Cr traded` : '')
+        + (ratio != null ? ` · 20-day avg ${crs(lv.va)} · <span class="${ratio >= 1.5 ? 'up' : ratio < .7 ? 'down' : ''}">${fmt(ratio, 2)}× average${ratio >= 1.5 ? ' — heavy' : ratio < .7 ? ' — light' : ''}</span>` : '');
+      const slot = plotW / Math.max(1, P.length - (C ? 0 : 1)), bw = Math.max(1, Math.min(12, slot * .65));
+      let vg = `<line x1="0" x2="${plotW}" y1="${VY(0)}" y2="${VY(0)}" stroke="var(--line)"/><text x="${plotW + 6}" y="12" font-size="10" fill="var(--muted)">${crs(vmx / 1.08)}</text>`;
+      for (const p of vp) {
+        const upd = p.pv == null ? true : p.v >= p.pv;
+        vg += `<rect x="${(X(p.x) - bw / 2).toFixed(1)}" y="${VY(p.vol).toFixed(1)}" width="${bw.toFixed(1)}" height="${(VY(0) - VY(p.vol)).toFixed(1)}" fill="var(--${upd ? 'up' : 'down'})" opacity=".5"/>`;
+      }
+      const al = P.filter(p => p.va != null).map(p => `${X(p.x).toFixed(1)},${VY(p.va).toFixed(1)}`).join(' ');
+      if (al) vg += `<polyline points="${al}" fill="none" stroke="var(--vavg)" stroke-width="1.4"/>`;
+      vg += `<line id="vxh" y1="0" y2="${VH}" stroke="var(--muted)" opacity="0"/>`;
+      vsvg.setAttribute('viewBox', `0 0 ${W} ${VH}`); vsvg.innerHTML = vg;
+    }
+  }
   // MACD pane, sharing the chart's x positions
   const mbox = $('macdBox'), msvg = $('macd');
   mbox.hidden = !showMacd;
@@ -500,17 +532,20 @@ function drawChart() {
   svg.onmousemove = e => {
     const r = svg.getBoundingClientRect(), mx0 = (e.clientX - r.left) / r.width * W;
     let best = P[0]; for (const p of P) if (Math.abs(X(p.x) - mx0) < Math.abs(X(best.x) - mx0)) best = p;
-    for (const id of ['xh', 'rxh', 'mxh']) { const l = $(id); if (l) { l.setAttribute('x1', X(best.x)); l.setAttribute('x2', X(best.x)); l.setAttribute('opacity', .6); } }
+    for (const id of ['xh', 'rxh', 'mxh', 'vxh']) { const l = $(id); if (l) { l.setAttribute('x1', X(best.x)); l.setAttribute('x2', X(best.x)); l.setAttribute('opacity', .6); } }
     const tip = $('tip'); tip.style.display = 'block';
     tip.textContent = (C ? `${best.lbl} · O ${fmt(best.o ?? best.v)} H ${fmt(best.h ?? best.v)} L ${fmt(best.lo ?? best.v)} C ${fmt(best.v)}` : `${best.lbl} · ${fmt(best.v)}`)
       + (showRsi && best.r != null ? ` · RSI ${fmt(best.r, 1)}` : '')
       + (showMacd && best.ms != null ? ` · MACD ${fmt(best.m)} / ${fmt(best.ms)}` : '')
-      + (showBB && best.bu != null ? ` · BB ${fmt(best.bu, 0)} / ${fmt(best.bl, 0)}` : '');
+      + (showBB && best.bu != null ? ` · BB ${fmt(best.bu, 0)} / ${fmt(best.bl, 0)}` : '')
+      + (showVol && best.vol != null ? ` · Vol ${crs(best.vol)}` : '');
     tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, X(best.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = '-6px';
   };
-  svg.onmouseleave = () => { $('tip').style.display = 'none'; for (const id of ['xh', 'rxh', 'mxh']) $(id)?.setAttribute('opacity', 0); };
+  svg.onmouseleave = () => { $('tip').style.display = 'none'; for (const id of ['xh', 'rxh', 'mxh', 'vxh']) $(id)?.setAttribute('opacity', 0); };
 }
 $('rsiBtn').classList.toggle('on', showRsi);
+$('volBtn').classList.toggle('on', showVol);
+$('volBtn').onclick = () => { showVol = !showVol; store.set('nse.vol', showVol); $('volBtn').classList.toggle('on', showVol); drawChart(); };
 $('bbBtn').classList.toggle('on', showBB);
 $('bbBtn').onclick = () => { showBB = !showBB; store.set('nse.bb', showBB); $('bbBtn').classList.toggle('on', showBB); drawChart(); };
 $('macdBtn').classList.toggle('on', showMacd);
