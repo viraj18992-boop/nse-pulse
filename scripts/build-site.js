@@ -9,6 +9,7 @@ import { fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostA
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
+import { refreshCross, rollCross, rankCross } from '../lib/cross500.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'site');
@@ -30,6 +31,7 @@ const attempt = async (name, fn, fallback) => {
 
 const prev = await previous('data.json');
 const prevRsiBase = await previous('rsi-base.json');
+const prevCrossBase = await previous('cross-base.json');
 const ps = prev?.state || {};
 const prevSensex = (ps.indices || []).find(i => i.indexName === 'SENSEX');
 const [sensex, idx, wrap, movers, eq, history] = await Promise.all([
@@ -54,18 +56,25 @@ const intraday = ps.intraday?.date === date ? ps.intraday : { date, points: [] }
 if (idx && marketStatus(indicesTs).open) addIntradayPoint(intraday.points, idx.nifty, idx.ts);
 
 // NIFTY 500 RSI: history calls only outside market hours, capped per run; otherwise roll the saved base forward
-let rsiBase = prevRsiBase;
+let rsiBase = prevRsiBase, crossBase = prevCrossBase;
 if (!marketStatus(indicesTs).open) {
   const list = await attempt('nifty500', fetchNifty500, null);
   if (list) {
     const res = await attempt('rsi500', () => refreshBase(prevRsiBase, list, { maxCalls: 500 }), null);
     if (res) { rsiBase = res.base; console.log(`RSI base: ${res.calls} history calls, ${res.missing} stocks still missing${res.blocked ? ', stopped on 403' : ''}`); }
+    // golden crossovers need ~1 year per stock (4 calls each): built over a few runs, then kept up to date
+    const cx = res?.blocked ? null : await attempt('cross500', () => refreshCross(prevCrossBase, list, { maxCalls: 1000, gapMs: 600 }), null);
+    if (cx) { crossBase = cx.base; console.log(`Crossover base: ${cx.calls} history calls, ${cx.missing} stocks still missing${cx.blocked ? ', stopped on 403' : ''}`); }
   }
 }
 const eqMap = new Map((eq || []).map(s => [s.symbol, s]));
 if (rsiBase && eqMap.size) rollBase(rsiBase, s => eqMap.get(s)?.preClosePrice ?? null, prevTradingDay((history || {})['NIFTY 50'], date));
 const rsi500 = rsiBase ? rankRsi(rsiBase, s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date)
   : ps.rsi500 || null;
+const tradingDays = ((history || {})['NIFTY 50'] || []).map(b => b[0]);
+if (crossBase && eqMap.size) rollCross(crossBase, s => eqMap.get(s)?.preClosePrice ?? null, tradingDays, prevTradingDay((history || {})['NIFTY 50'], date));
+const cross500 = crossBase ? rankCross(crossBase, s => { const q = eqMap.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date, tradingDays)
+  : ps.cross500 || null;
 
 const equities = eq
   ?eq.map(s => [s.symbol, s.lastTradedPrice, s.perChange, s.volume, +Number(s.value).toFixed(2), s.lowPrice, s.highPrice])
@@ -77,7 +86,7 @@ const data = {
     indices: [...(idx?.indices || (ps.indices || []).filter(i => i.indexName !== 'SENSEX')), ...(sensex ? [sensex.index] : [])],
     indicesTs, wrap, movers,
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
-    intraday, fpi, rsi500, errors,
+    intraday, fpi, rsi500, cross500, errors,
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
   equities,
@@ -92,5 +101,6 @@ await fs.copyFile(path.join(ROOT, 'public', 'shared.js'), path.join(OUT, 'shared
 await fs.writeFile(path.join(OUT, 'data.json'), JSON.stringify(data));
 await fs.writeFile(path.join(OUT, '.nojekyll'), '');
 if (rsiBase) await fs.writeFile(path.join(OUT, 'rsi-base.json'), JSON.stringify(rsiBase));
+if (crossBase) await fs.writeFile(path.join(OUT, 'cross-base.json'), JSON.stringify(crossBase));
 console.log(`Built site/ — NSE data as of ${indicesTs}, ${equities.length} stocks, ${intraday.points.length} intraday points` +
   (Object.keys(errors).length ? `, errors: ${Object.keys(errors).join(', ')}` : ''));

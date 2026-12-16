@@ -9,6 +9,7 @@ import { LIVE, call, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEqu
 import { nseDate, marketStatus, rankSearch, wrapNames } from './public/shared.js';
 import { fetchFpi, addFpiDay } from './lib/fpi.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from './lib/rsi500.js';
+import { refreshCross, rollCross, rankCross } from './lib/cross500.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4317;
@@ -18,7 +19,7 @@ const state = {
   indices: [], indicesTs: null, wrap: null,
   movers: { nifty: null, all: null }, active: { byValue: [], byVolume: [] },
   history: {}, intraday: { date: null, points: [] },
-  fpi: { latest: null, days: [] }, rsi500: null,
+  fpi: { latest: null, days: [] }, rsi500: null, cross500: null,
   errors: {}, updated: {},
 };
 const equities = new Map(); // symbol -> stock (from the A–Z sweep)
@@ -89,22 +90,35 @@ async function pollFpi() {
 }
 // NIFTY 500 RSI: base saved in data/, history refreshed politely outside market hours, ranked after each equities sweep
 const rsiFile = path.join(DIR, 'data', 'rsi-base.json');
-let rsiBase = null;
+let rsiBase = null, crossBase = null;
+const crossFile = path.join(DIR, 'data', 'cross-base.json');
 function rankRsiNow() {
   if (!rsiBase) return;
   const date = nseDate(state.indicesTs);
   if (equities.size) rollBase(rsiBase, s => equities.get(s)?.preClosePrice ?? null, prevTradingDay(state.history['NIFTY 50'], date));
   state.rsi500 = rankRsi(rsiBase, s => { const q = equities.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date);
+  if (!crossBase) return;
+  const days = (state.history['NIFTY 50'] || []).map(b => b[0]);
+  if (equities.size) rollCross(crossBase, s => equities.get(s)?.preClosePrice ?? null, days, prevTradingDay(state.history['NIFTY 50'], date));
+  state.cross500 = rankCross(crossBase, s => { const q = equities.get(s); return q ? { ltp: q.lastTradedPrice, change: q.perChange } : null; }, date, days);
 }
 async function pollRsi() {
   await job('rsi500', async () => {
     if (!rsiBase) rsiBase = JSON.parse(await fs.readFile(rsiFile, 'utf8').catch(() => 'null'));
+    if (!crossBase) crossBase = JSON.parse(await fs.readFile(crossFile, 'utf8').catch(() => 'null'));
     if (!status().open) {
-      const res = await refreshBase(rsiBase, await fetchNifty500());
+      const list = await fetchNifty500();
+      const res = await refreshBase(rsiBase, list);
       rsiBase = res.base;
       console.log(`[rsi500] ${res.calls} history calls, ${res.missing} missing${res.blocked ? ', stopped on 403' : ''}`);
       await fs.mkdir(path.dirname(rsiFile), { recursive: true });
       await fs.writeFile(rsiFile, JSON.stringify(rsiBase));
+      if (!res.blocked) {
+        const cx = await refreshCross(crossBase, list, { maxCalls: 400, gapMs: 600 });
+        crossBase = cx.base;
+        console.log(`[cross500] ${cx.calls} history calls, ${cx.missing} missing${cx.blocked ? ', stopped on 403' : ''}`);
+        await fs.writeFile(crossFile, JSON.stringify(crossBase));
+      }
     }
     rankRsiNow();
   });
