@@ -42,8 +42,10 @@
   tr.flash td{animation:flash 2s ease-out}
   @media (prefers-reduced-motion:reduce){tr.flash td{animation:none;background:var(--upbg)}}
   .theme{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
-  .tickers{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;padding:16px 24px 0}
+  .tickers{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;padding:16px 24px 0}
   @media (min-width:1201px) and (max-width:1599px){.tk svg{display:none}}
+  .tk .g{font-size:11px;margin-top:3px;color:var(--muted)}
+  .tk .g b{font-weight:600}
   .tk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
   .tk .n{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
   .tk .v{font-size:18px;font-weight:700;margin-top:2px}
@@ -224,7 +226,7 @@
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
     <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -288,7 +290,17 @@ function renderTickers() {
     const u = i.change >= 0;
     return `<div class="tk"><div><div class="n">${esc(label)}</div><div class="v num">${fmt(i.last)}</div>
       <div class="c num ${cls(i.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(i.change))} (${sgn(i.percChange)}%)</div>${tileRsi(name)}</div>${spark(closes(name, 22), u)}</div>`;
-  }).join('');
+  }).join('') + giftTile();
+}
+// GIFT Nifty (NSE IX near-month NIFTY future): premium to NIFTY 50 live, or the gap it implies while NSE is closed
+function giftTile() {
+  const g = S?.gift?.latest, n = idx('NIFTY 50');
+  if (!g) return `<div class="tk" title="GIFT Nifty from NSE IX"><div><div class="n">GIFT NIFTY</div><div class="v ${S?.errors?.gift ? '' : 'skel'}">${S?.errors?.gift ? '—' : '00,000.00'}</div><div class="c ${S?.errors?.gift ? 'muted' : 'skel'}">${S?.errors?.gift ? 'NSE IX unavailable' : 'loading'}</div></div></div>`;
+  const u = g.change >= 0, diff = n ? g.last - n.last : null;
+  const exp = g.expiry ? g.expiry.replace(/-\d{4}$/, '').replace('-', ' ') : '';
+  const gap = diff == null ? '' : `<div class="g num">${S?.market?.open ? 'Premium' : 'vs NIFTY close'} <b class="${cls(diff)}">${sgn(diff)}</b> (${sgn(diff / n.last * 100)}%)</div>`;
+  return `<div class="tk" title="GIFT Nifty — NSE IX near-month NIFTY future (expiry ${esc(g.expiry || '')}) · ${esc(g.status || '')} · as of ${esc(g.timeVal || '')}"><div><div class="n">GIFT NIFTY <span class="muted" style="font-weight:400">· ${esc(exp)}</span></div><div class="v num">${fmt(g.last)}</div>
+    <div class="c num ${cls(g.change)}">${u ? '▲' : '▼'} ${fmt(Math.abs(g.change))} (${sgn(g.percChange)}%)</div>${gap}</div>${spark((S.gift.points || []).map(p => p[1]), u)}</div>`;
 }
 
 // ---------- main chart ----------
@@ -902,7 +914,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
 // ---------- live stream ----------
 function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), FPI flows from NSDL, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {

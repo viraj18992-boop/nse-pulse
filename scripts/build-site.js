@@ -8,6 +8,7 @@ import { NAMES } from '../names.js';
 import { n500Movers, fetchSensex, fetchIndices, fetchWrap, fetchMovers, fetchEquities, mostActive, fetchHistory, addIntradayPoint } from '../lib/nse.js';
 import { nseDate, marketStatus, wrapNames } from '../public/shared.js';
 import { fetchFpi, addFpiDay } from '../lib/fpi.js';
+import { fetchGift, addGiftPoint } from '../lib/gift.js';
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
 import { refreshCross, rollCross, rankCross } from '../lib/cross500.js';
 
@@ -50,6 +51,11 @@ const fpiFresh = prevFpi.latest && Date.now() - prevFpi.latest.fetchedAt < 60 * 
 const fpiLatest = fpiFresh ? prevFpi.latest : await attempt('fpi', fetchFpi, prevFpi.latest);
 const fpi = { latest: fpiLatest, days: addFpiDay(prevFpi.days, fpiLatest) };
 
+// GIFT Nifty from NSE IX (keeps the previous quote if NSE IX is unreachable)
+const prevGift = ps.gift || { latest: null, points: [] };
+const giftLatest = await attempt('gift', fetchGift, prevGift.latest);
+const gift = { latest: giftLatest, points: giftLatest === prevGift.latest ? prevGift.points : addGiftPoint(prevGift.points, giftLatest) };
+
 const indicesTs = idx?.ts || ps.indicesTs || null;
 const date = nseDate(indicesTs);
 const intraday = ps.intraday?.date === date ? ps.intraday : { date, points: [] };
@@ -87,7 +93,7 @@ const data = {
     indicesTs, wrap,
     movers: { ...movers, n500: eq && list ? n500Movers(eq, new Set(list.map(s => s.symbol))) : ps.movers?.n500 || null },
     active: eq ? mostActive(eq) : ps.active || { byValue: [], byVolume: [] },
-    intraday, fpi, rsi500, cross500, errors,
+    intraday, fpi, gift, rsi500, cross500, errors,
   },
   history: { ...history, ...(sensex ? { SENSEX: sensex.history } : {}) },
   equities,
