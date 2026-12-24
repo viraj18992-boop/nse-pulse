@@ -262,12 +262,17 @@
       <div class="fuSub muted" id="grwSub"></div>
       <div id="grwBody"><div class="empty">Loading quarterly results…</div></div>
     </div>
+    <div class="card fu" style="grid-column:1/-1">
+      <h3>Promoter Buying <small>top 10 promoters buying their own company's shares</small><div class="tabs" data-g="pro"><button data-v="nifty">NIFTY 50</button><button data-v="n500">NIFTY 500</button><button data-v="all">All</button></div></h3>
+      <div class="fuSub muted" id="proSub"></div>
+      <div id="proBody"><div class="empty">Loading promoter trades…</div></div>
+    </div>
   </div>
   <div class="card fpi" style="grid-column:1/-1">
     <h3>FPI Flows <small id="fpiSub">Foreign portfolio investors · NSDL daily report</small></h3>
     <div class="fpiGrid" id="fpiBody"><div class="empty">Loading NSDL FPI report…</div></div>
   </div>
-  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial) · NIFTY option chain from the NSE website · FII holdings and quarterly results from Screener.in</span><span>For educational purposes only — not investment advice.</span></div>
+  <div class="foot"><span id="src">Data: NSE live MCP (indices 1 min · movers 2 min · equities 3 min) and NSE Bhavcopy history · SENSEX from Yahoo Finance (unofficial) · FPI flows from NSDL · GIFT Nifty from NSE IX · Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial) · NIFTY option chain and promoter trades from the NSE website · FII holdings and quarterly results from Screener.in</span><span>For educational purposes only — not investment advice.</span></div>
 </main>
 
 <script>
@@ -832,9 +837,9 @@ function renderActive() {
 document.querySelectorAll('.tabs[data-g]').forEach(t => t.onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const g = t.dataset.g;
-  if (g === 'mov') movTab = b.dataset.v; else if (g === 'act') actTab = b.dataset.v; else if (g === 'fii') fiiTab = b.dataset.v; else if (g === 'grw') grwTab = b.dataset.v;
+  if (g === 'mov') movTab = b.dataset.v; else if (g === 'act') actTab = b.dataset.v; else if (g === 'fii') fiiTab = b.dataset.v; else if (g === 'grw') grwTab = b.dataset.v; else if (g === 'pro') proTab = b.dataset.v;
   document.querySelectorAll(`.tabs[data-g="${g}"] button`).forEach(x => x.classList.toggle('on', x.dataset.v === b.dataset.v));
-  ({mov: renderMovers, act: renderActive, fii: renderFii, grw: renderGrowth})[g]?.();
+  ({mov: renderMovers, act: renderActive, fii: renderFii, grw: renderGrowth, pro: renderPromo})[g]?.();
 });
 
 // ---------- FII buying and quarterly growth (Screener.in, quarterly) ----------
@@ -855,6 +860,22 @@ function renderFii() {
       <td class="nw"><span class="muted">${fmt(s.prev)}% →</span> <b>${fmt(s.fii)}%</b></td><td class="up nw">+${fmt(s.chg)} pp</td></tr>`).join('')}</table></div>`
     : `<div class="empty">No ${SCOPE[fiiTab]} stock raised FII holding this quarter (of those fetched so far).</div>`) +
     `<div class="muted" style="font-size:11px;margin-top:8px">FII = foreign institutional / portfolio investors' share of the company, from quarterly shareholding filings (via Screener.in). pp = percentage points. Quarterly data, not daily trades.</div>`;
+}
+// ---------- Promoter buying (NSE insider-trading filings) ----------
+let proTab = null; // null until clicked: opens on the first list that has any buyers (NIFTY 50 is often empty)
+const dMon = iso => iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', {day: '2-digit', month: 'short', timeZone: 'UTC'}).replace('Sept', 'Sep') : '—';
+function renderPromo() {
+  const d = S?.promo, tab = proTab || ['nifty', 'n500', 'all'].find(k => d?.scopes?.[k]?.top.length) || 'nifty', sc = d?.scopes?.[tab];
+  document.querySelectorAll('.tabs[data-g="pro"] button').forEach(x => x.classList.toggle('on', x.dataset.v === tab));
+  if (!sc) { $('proBody').innerHTML = `<div class="empty">${S?.errors?.promo ? 'Could not load promoter filings — retrying' : 'Loading promoter trades…'}</div>`; $('proSub').textContent = ''; return; }
+  $('proSub').textContent = `Last ${d.days} days · ${sc.count ? `promoters of ${fmt(sc.count, 0)} ${tab === 'all' ? 'NSE' : SCOPE[tab]} ${sc.count === 1 ? 'company' : 'companies'} were net buyers` : `no net buyers in ${SCOPE[tab]}`}`;
+  $('proBody').innerHTML = (d.total && d.filings < d.total * 0.98 ? `<div class="bld">Still building: ${fmt(d.filings, 0)} of ${fmt(d.total, 0)} filings read so far.</div>` : '') +
+    (sc.top.length ? `<div class="gxWrap"><table class="num"><tr><th>#</th><th style="text-align:left">Stock</th><th class="hideS" style="text-align:left">Main buyer</th><th class="hideS">LTP</th><th>Chg %</th><th class="hideS">Avg buy price</th><th>Last buy</th><th>Net bought</th></tr>${sc.top.map((s, i) => `<tr>
+      <td class="muted" style="text-align:left;width:22px">${i + 1}</td><td style="text-align:left"><span class="sym">${esc(s.symbol)}</span>${coName(s.symbol)}</td>
+      <td class="hideS muted" style="text-align:left">${esc(s.who)}${s.buyers > 1 ? ` +${s.buyers - 1} more` : ''}</td>${ltpCells(s)}
+      <td class="hideS">${s.est ? '~' : ''}₹${fmt(s.avg)}</td><td class="nw">${dMon(s.last)}</td><td class="up nw" title="Bought ₹${fmt(s.buy)} Cr, sold ₹${fmt(s.sell)} Cr">${s.est ? '~' : ''}₹${fmt(s.net, s.net < 10 ? 2 : 1)} Cr</td></tr>`).join('')}</table></div>`
+    : `<div class="empty">No ${SCOPE[tab]} promoter was a net buyer on the open market in the last ${d.days} days.</div>`) +
+    `<div class="muted" style="font-size:11px;margin-top:8px">Promoters' open-market purchases minus their open-market sales, from insider-trading filings on the NSE website. Gifts, ESOPs, pledges and off-market transfers are left out. Only trades big enough to need a filing appear. Not a recommendation.</div>`;
 }
 function renderGrowth() {
   const d = S?.qGrowth, sc = d?.scopes?.[grwTab];
@@ -1043,9 +1064,9 @@ document.addEventListener('click', e => { if (!e.target.closest('.right')) { sLi
     if (Number.isFinite(value)) { $('viewsN').textContent = value.toLocaleString('en-IN'); $('views').hidden = false; }
   } catch {} // counter is optional: never break the dashboard
 })();
-function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFii(); renderGrowth(); renderFpi(); }
+function renderAll() { renderHeader(); renderTickers(); drawChart(); renderBreadth(); renderMovers(); renderHeat(); renderActive(); renderRsi500(); renderCross(); renderFii(); renderGrowth(); renderPromo(); renderFpi(); }
 if (STATIC) {
-  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, NIFTY option chain from the NSE website, FII holdings and quarterly results from Screener.in, snapshotted by GitHub Actions every ~5–15 min during market hours';
+  $('src').textContent = 'Data: NSE live MCP and NSE Bhavcopy history, SENSEX, Dow Jones, Nasdaq, Brent crude, gold, silver, copper, USD/INR and Bitcoin from Yahoo Finance (unofficial), FPI flows from NSDL, GIFT Nifty from NSE IX, NIFTY option chain and promoter trades from the NSE website, FII holdings and quarterly results from Screener.in, snapshotted by GitHub Actions every ~5–15 min during market hours';
   let gen = 0;
   const loadStatic = async () => {
     try {
