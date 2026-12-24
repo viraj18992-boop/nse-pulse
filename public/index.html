@@ -868,7 +868,7 @@ function renderPromo() {
   const d = S?.promo, tab = proTab || ['nifty', 'n500', 'all'].find(k => d?.scopes?.[k]?.top.length) || 'nifty', sc = d?.scopes?.[tab];
   document.querySelectorAll('.tabs[data-g="pro"] button').forEach(x => x.classList.toggle('on', x.dataset.v === tab));
   if (!sc) { $('proBody').innerHTML = `<div class="empty">${S?.errors?.promo ? 'Could not load promoter filings — retrying' : 'Loading promoter trades…'}</div>`; $('proSub').textContent = ''; return; }
-  $('proSub').textContent = `Last ${d.days} days · ${sc.count ? `promoters of ${fmt(sc.count, 0)} ${tab === 'all' ? 'NSE' : SCOPE[tab]} ${sc.count === 1 ? 'company' : 'companies'} were net buyers` : `no net buyers in ${SCOPE[tab]}`}`;
+  $('proSub').textContent = `Last ${d.days} days · ${sc.count ? `promoters of ${fmt(sc.count, 0)} ${tab === 'all' ? 'NSE' : SCOPE[tab]} ${sc.count === 1 ? 'company' : 'companies'} were net buyers` : `no net buyers in ${SCOPE[tab]}`}${d.latest ? ` · filings up to ${dMon(new Date(d.latest + 5.5 * 3600e3).toISOString().slice(0, 10))}` : ''}`;
   $('proBody').innerHTML = (d.total && d.filings < d.total * 0.98 ? `<div class="bld">Still building: ${fmt(d.filings, 0)} of ${fmt(d.total, 0)} filings read so far.</div>` : '') +
     (sc.top.length ? `<div class="gxWrap"><table class="num"><tr><th>#</th><th style="text-align:left">Stock</th><th class="hideS" style="text-align:left">Main buyer</th><th class="hideS">LTP</th><th>Chg %</th><th class="hideS">Avg buy price</th><th>Last buy</th><th>Net bought</th></tr>${sc.top.map((s, i) => `<tr>
       <td class="muted" style="text-align:left;width:22px">${i + 1}</td><td style="text-align:left"><span class="sym">${esc(s.symbol)}</span>${coName(s.symbol)}</td>

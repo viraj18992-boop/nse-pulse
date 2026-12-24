@@ -11,7 +11,7 @@ import { fetchFpi, addFpiDay } from '../lib/fpi.js';
 import { fetchGift, addGiftPoint } from '../lib/gift.js';
 import { fetchOptionChain } from '../lib/optchain.js';
 import { fetchNifty50, refreshFund, rankFii, rankGrowth } from '../lib/fund.js';
-import { refreshPromo, rankPromo } from '../lib/promo.js';
+import { refreshPromo, rankPromo, withSeed } from '../lib/promo.js';
 const T0 = Date.now(); // the build job has a time limit: slow refreshes stop with time to spare
 import { fetchNifty500, refreshBase, rollBase, rankRsi, prevTradingDay } from '../lib/rsi500.js';
 import { refreshCross, rollCross, rankCross, noteVolumes, avgVolumes } from '../lib/cross500.js';
@@ -38,7 +38,7 @@ const prev = await previous('data.json');
 const prevRsiBase = await previous('rsi-base.json');
 const prevCrossBase = await previous('cross-base.json');
 const prevFundBase = await previous('fund-base.json');
-const prevPromoBase = await previous('promo-base.json');
+const prevPromoBase = await withSeed(await previous('promo-base.json'));
 const ps = prev?.state || {};
 const prevSensex = (ps.indices || []).find(i => i.indexName === 'SENSEX');
 const prevWorld = (ps.world || []).map(i => ({ index: i, history: prev?.history?.[i.indexName] || [] }));
